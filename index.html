@@ -170,26 +170,6 @@
     .agenda .bar { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--c); margin-right: 6px; vertical-align: 1px; }
     .empty { color: var(--muted); font-size: .86rem; line-height: 1.5; }
 
-    #trash-count { margin-left: 4px; letter-spacing: 0; font-variant-numeric: tabular-nums; }
-    .trash { list-style: none; margin: 0 0 8px; padding: 0; }
-    .trash li {
-      display: grid; grid-template-columns: 1fr auto; gap: 10px; align-items: center;
-      padding: 8px 0; border-top: 1px solid var(--line-2);
-      animation: rise .35s var(--ease) both; animation-delay: calc(var(--i, 0) * 35ms);
-      transition: opacity .25s, transform .25s var(--ease);
-    }
-    .trash li:first-child { border-top: 0; padding-top: 0; }
-    .trash li.leaving { opacity: 0; transform: translateX(12px); }
-    .trash .t { font-size: .86rem; line-height: 1.3; color: var(--ink-2); text-decoration: line-through; text-decoration-color: var(--muted); }
-    .trash .m { font-size: .72rem; color: var(--muted); margin-top: 3px; }
-    .trash .bar { display: inline-block; width: 6px; height: 6px; border-radius: 2px; background: var(--c); margin-right: 6px; vertical-align: 1px; }
-    .trash .restore {
-      background: none; border: 1px solid var(--line); border-radius: 999px;
-      padding: 3px 10px; font-size: .74rem; color: var(--ink-2); white-space: nowrap;
-      transition: border-color .15s, color .15s, background-color .15s;
-    }
-    .trash .restore:hover { border-color: var(--ink); color: var(--ink); background: var(--tint); }
-
     .drop {
       display: block; width: 100%; text-align: left;
       border: 1.5px dashed var(--line); border-radius: 10px; background: transparent;
@@ -290,6 +270,7 @@
 
     /* time grid */
     .fc .fc-timegrid-slot { height: 2.4em; border-color: var(--line-2); }
+    @media (min-width: 961px) { .fc .fc-timegrid-slot { height: 1.6em; } }
     .fc .fc-timegrid-slot-label-cushion, .fc .fc-timegrid-axis-cushion { font-size: .72rem; color: var(--muted); font-variant-numeric: tabular-nums; }
     .fc .fc-timegrid-col.fc-day-today { background: color-mix(in srgb, var(--accent) 5%, transparent); }
     .fc .fc-timegrid-event { border-radius: 3px 6px 6px 3px; margin: 0 2px; }
@@ -425,6 +406,46 @@
     .toast button { background: none; border: 0; color: var(--accent); font-weight: 600; padding: 0; }
     [data-theme="dark"] .toast button { color: #b3392a; }
 
+    /* Компьютер: страница ровно в один экран, календарь растягивается на всё свободное место */
+    @media (min-width: 961px) {
+      html, body { height: 100%; overflow: hidden; }
+      body { display: flex; flex-direction: column; }
+      header { flex: none; padding-top: 14px; padding-bottom: 14px; }
+      header .btn, header .link { white-space: nowrap; }
+      .layout {
+        flex: 1; min-height: 0; width: 100%;
+        grid-template-rows: minmax(0, 1fr);
+        padding-top: 18px; padding-bottom: 18px;
+      }
+      aside { min-height: 0; overflow-y: auto; gap: 26px; scrollbar-width: thin; padding-right: 4px; }
+      .cal-wrap { display: flex; flex-direction: column; min-height: 0; }
+      .toolbar { flex: none; margin-bottom: 14px; flex-wrap: nowrap; align-items: center; }
+      #calendar { flex: 1; min-height: 0; }
+      .fc .fc-daygrid-day-frame { min-height: 0; }
+      .title { min-width: 0; }
+      .title h2 { font-size: clamp(1.6rem, 2.5vw, 2.3rem); white-space: nowrap; }
+      .nav, .seg { flex: none; }
+      /* в месяце — по одной строке на событие, длинные названия с «…» (полное — в подсказке) */
+      .fc .fc-dayGridMonth-view .fc-daygrid-block-event .fc-event-main-frame { display: flex; }
+      .fc .fc-dayGridMonth-view .fc-daygrid-block-event .fc-event-time { display: inline; font-size: inherit; color: inherit; margin: 0 4px 0 0; flex: none; }
+      .fc .fc-dayGridMonth-view .fc-daygrid-block-event .fc-event-title-container,
+      .fc .fc-dayGridMonth-view .fc-daygrid-block-event .fc-event-title { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .fc .fc-dayGridMonth-view .fc-daygrid-event { margin-top: 1px; margin-bottom: 1px; }
+
+      /* год: все 12 месяцев сразу, 4 × 3 */
+      .fc .fc-multimonth { overflow: hidden; }
+      .fc .fc-multimonth-month { padding: 0 8px 8px; }
+      .fc .fc-multimonth-title { font-size: 1rem; padding: 4px 0 4px; }
+      .fc .fc-multimonth .fc-col-header-cell-cushion { padding: 3px 2px; font-size: .58rem; }
+      .fc .fc-multimonth .fc-daygrid-day-frame { height: var(--ym-row, 26px); min-height: 0; overflow: hidden; }
+      .fc .fc-multimonth .fc-daygrid-day-top { justify-content: center; }
+      .fc .fc-multimonth .fc-daygrid-day-number { font-size: .7rem; padding: 2px 0 1px; min-width: 0; }
+      .fc .fc-multimonth .fc-day-today .fc-daygrid-day-number { margin: 1px 0 0; padding: 0 4px; }
+      .fc .fc-multimonth .fc-col-header-cell-cushion { letter-spacing: 0; }
+      .fc .fc-multimonth .fc-daygrid-day-events { margin: 0; min-height: 0; }
+      .fc .fc-multimonth .fc-daygrid-event, .fc .fc-multimonth .fc-daygrid-event:hover { height: 3px; margin: 0 3px 1px; }
+      .fc .fc-multimonth .fc-daygrid-more-link { display: none; }
+    }
     @media (max-width: 960px) {
       header { flex-wrap: wrap; padding: 14px 18px; gap: 12px; }
       .search { order: 5; width: 100%; }
@@ -487,12 +508,6 @@
         <span>Перетащите файл сюда или нажмите. Из каждой строки берётся дата, остальные ячейки — в напоминание.</span>
       </button>
       <input id="file-xlsx" type="file" accept=".xlsx,.xls,.xlsm,.ods,.csv" hidden>
-    </section>
-
-    <section id="trash-sec" hidden>
-      <p class="label">Удалённые <span id="trash-count"></span></p>
-      <ul id="trash" class="trash"></ul>
-      <button id="trash-more" class="link" type="button" hidden></button>
     </section>
   </aside>
 
@@ -609,8 +624,8 @@ function load(key, fallback) {
 function save(key, value) { localStorage.setItem(key, JSON.stringify(value)); }
 localStorage.removeItem('cal.notified.v1'); // уведомления убраны
 
-// allReminders — все напоминания, включая удалённые (deleted: true, лежат в «Удалённых»);
-// reminders — только действующие.
+// allReminders — все записи из хранилища; reminders — без помеченных deleted
+// (такие могли остаться от прежней версии с корзиной).
 let allReminders = load(LS.reminders, []);
 let reminders = [];
 function setReminders(list) { allReminders = list; reminders = list.filter(r => !r.deleted); }
@@ -658,14 +673,11 @@ function persistUpdate(r) {
   setReminders(allReminders.map(x => x.id === r.id ? { ...r, ...(who ? { updatedBy: who } : {}), updatedAt: Date.now() } : x));
   saveReminders(); refreshAll();
 }
-// Удаление — мягкое: напоминание попадает в «Удалённые» и его можно вернуть с прежним автором.
+// Удаление — окончательное.
 function persistDelete(id) {
-  const r = allReminders.find(x => x.id === id);
-  if (r) return persistUpdate({ ...r, deleted: true });
-}
-function persistRestore(id) {
-  const r = allReminders.find(x => x.id === id);
-  if (r) return persistUpdate({ ...r, deleted: false });
+  if (CLOUD) return cloud.remove(id).catch(cloudError);
+  setReminders(allReminders.filter(r => r.id !== id));
+  saveReminders(); refreshAll();
 }
 function persistOverride(o) {
   if (CLOUD) return cloud.setOverride(o, user).catch(cloudError);
@@ -960,90 +972,10 @@ function renderUpcoming() {
   });
 }
 
-/* ---------- Удалённые: и напоминания, и встроенные мероприятия; любую запись можно вернуть ---------- */
-const TRASH_PAGE = 8;
-let trashAll = false;
-const sourceOf = src => eventsData.find(x => x.id === src);
-
-function trashItems() {
-  const items = allReminders.filter(r => r.deleted).map(r => ({
-    kind: 'reminder', id: r.id, title: r.title, date: r.date, endDate: r.endDate,
-    block: MY_BLOCK, color: r.color || REMINDER_COLORS[0], by: r.updatedBy, at: r.updatedAt || 0
-  }));
-  overrides.forEach(o => {
-    if (!o.deleted) return;
-    const s = sourceOf(o.src);
-    items.push({
-      kind: 'org', id: o.id, title: o.title || (s && s.title) || '', date: o.date || o.orig, endDate: o.endDate,
-      block: s ? s.block : '', color: s ? colorMap[s.block] || '#7b8d93' : '#7b8d93', by: o.updatedBy, at: o.updatedAt || 0
-    });
-  });
-  return items.sort((a, b) => b.at - a.at); // последние удалённые — сверху
-}
-
-function restoreFromTrash(item) {
-  if (!canWrite()) return needSignIn('возвращать записи');
-  if (item.kind === 'reminder') {
-    persistRestore(item.id);
-  } else {
-    const o = overrides.get(item.id);
-    if (!o) return;
-    const s = sourceOf(o.src);
-    const base = generateEvents([s], parseDate(o.orig).getFullYear())
-      .find(e => e.extendedProps.orig === o.orig);
-    const baseEnd = base && base.extendedProps.origEnd > o.orig ? base.extendedProps.origEnd : '';
-    const untouched = s && o.title === s.title && o.date === o.orig && (o.endDate || '') === baseEnd &&
-                      !o.time && !o.notes && !o.done;
-    if (untouched) persistOverrideRemove(o.id);          // правок не было — просто убираем отметку
-    else persistOverride({ ...o, deleted: false });       // возвращаем вместе с правками
-  }
-  toast('Возвращено: ' + item.title, () => {
-    if (item.kind === 'reminder') persistDelete(item.id);
-    else { const o = overrides.get(item.id); persistOverride({ ...(o || {}), ...trashSnapshot.get(item.id), deleted: true }); }
-  }, 'Отменить');
-  calendar.gotoDate(item.date);
-}
-const trashSnapshot = new Map(); // данные удалённых мероприятий — для «Отменить» после возврата
-
-function renderTrash() {
-  const items = trashItems();
-  const sec = $('trash-sec');
-  sec.hidden = !items.length;
-  $('trash-count').textContent = items.length ? '· ' + items.length : '';
-  const ul = $('trash');
-  ul.innerHTML = '';
-  const shown = trashAll ? items : items.slice(0, TRASH_PAGE);
-  shown.forEach((it, i) => {
-    if (it.kind === 'org') {
-      const o = overrides.get(it.id);
-      trashSnapshot.set(it.id, { id: o.id, src: o.src, orig: o.orig, title: o.title, date: o.date, endDate: o.endDate || '', time: o.time || '', notes: o.notes || '', done: !!o.done });
-    }
-    const li = document.createElement('li');
-    li.style.setProperty('--i', Math.min(i, 12));
-    li.style.setProperty('--c', it.color);
-    li.innerHTML = '<div><div class="t"></div><div class="m"><span class="bar"></span></div></div><button type="button" class="restore">Вернуть</button>';
-    li.querySelector('.t').textContent = it.title;
-    const d = parseDate(it.date);
-    const meta = [d.getDate() + ' ' + monthShort.format(d).replace('.', '') + ' ' + d.getFullYear(), it.block];
-    if (CLOUD && it.by) meta.push('удалил(а): ' + it.by);
-    li.querySelector('.m').append(meta.join(' · '));
-    li.title = it.title;
-    const btn = li.querySelector('.restore');
-    btn.hidden = CLOUD && !user;
-    btn.onclick = () => { li.classList.add('leaving'); setTimeout(() => restoreFromTrash(it), 180); };
-    ul.append(li);
-  });
-  const more = $('trash-more');
-  more.hidden = items.length <= TRASH_PAGE;
-  more.textContent = trashAll ? 'Свернуть' : `Показать все (${items.length})`;
-}
-$('trash-more').onclick = () => { trashAll = !trashAll; renderTrash(); };
-
 function refreshAll() {
   calendar.refetchEvents();
   renderLegend();
   renderUpcoming();
-  renderTrash();
 }
 
 /* ======================= Диалоги ======================= */
@@ -1211,21 +1143,18 @@ $('rem-delete').onclick = () => {
   if (!editingId) return;
   if (!canWrite()) { closeDialog(dlgRem); return needSignIn('удалять записи'); }
   if (editingOrg) {
-    const e = editingOrg, prev = overrides.get(e.id);
-    // сохраняем текущий вид (с правками), чтобы из «Удалённых» вернулось то же самое
-    persistOverride({
-      id: e.id, src: e.src, orig: e.orig, deleted: true,
-      title: e.title, date: e.date, endDate: e.endDate, time: e.time, notes: e.notes, done: e.done
-    });
+    const e = editingOrg;
+    // встроенное мероприятие нельзя стереть из кода — помечаем день как удалённый навсегда
+    persistOverride({ ...e.base, id: e.id, src: e.src, orig: e.orig, deleted: true });
     closeDialog(dlgRem);
-    toast('Мероприятие перенесено в «Удалённые»', () => restoreOverride(e.id, prev), 'Отменить');
+    toast('Мероприятие удалено');
     return;
   }
   const removed = reminders.find(r => r.id === editingId);
   if (!removed) return closeDialog(dlgRem);
   persistDelete(editingId);
   closeDialog(dlgRem);
-  toast('Напоминание перенесено в «Удалённые»', () => persistRestore(removed.id), 'Отменить');
+  toast('Напоминание удалено');
 };
 $('rem-reset').onclick = () => {
   if (!editingOrg || !canWrite()) return;
@@ -1290,21 +1219,74 @@ function updateSeg(viewType) {
   }
 }
 
+// На компьютере страница не прокручивается: календарь занимает всё оставшееся место.
+const desktopMQ = matchMedia('(min-width: 961px)');
+const fitScreen = () => desktopMQ.matches;
+
+// Высота строки недели в режиме «Год», чтобы все ряды месяцев влезли в экран целиком.
+// Число колонок (3 или 4) зависит от ширины окна — измеряем то, что реально отрисовано.
+function sizeYear() {
+  const el = $('calendar');
+  if (!fitScreen() || !calendar || calendar.view.type !== 'multiMonthYear') return;
+  const months = [...el.querySelectorAll('.fc-multimonth-month')];
+  if (!months.length) return;
+  const cols = Math.max(1, months.filter(m => m.offsetTop === months[0].offsetTop).length);
+  const rows = Math.ceil(months.length / cols);
+  const head = months[0].querySelector('.fc-multimonth-header');
+  const chrome = (head ? head.offsetHeight : 40) + 8 + 2;
+  const box = el.querySelector('.fc-multimonth') || el;
+  let row = Math.max(12, Math.floor(((box.clientHeight || el.clientHeight) / rows - chrome) / 6));
+  el.style.setProperty('--ym-row', row + 'px');
+  // подгоняем: если всё ещё не влезает (заголовки выше расчётных) — уменьшаем строку
+  for (let i = 0; i < 12 && row > 12 && box.scrollHeight > box.clientHeight + 1; i++) {
+    row -= 1;
+    el.style.setProperty('--ym-row', row + 'px');
+  }
+  box.scrollTop = 0;
+}
+new ResizeObserver(() => sizeYear()).observe(document.getElementById('calendar'));
+
+// Часы недели: 08–20, но так, чтобы все напоминания со временем на этой неделе были видны.
+function fitWeekHours(events) {
+  if (!calendar || calendar.view.type !== 'timeGridWeek') return;
+  const { activeStart, activeEnd } = calendar.view;
+  let lo = 8, hi = 20;
+  events.forEach(e => {
+    if (e.allDay || !e.start || e.start < activeStart || e.start >= activeEnd) return;
+    lo = Math.min(lo, e.start.getHours());
+    const end = e.end || e.start;
+    hi = Math.max(hi, Math.min(24, end.getHours() + (end.getMinutes() ? 1 : 0)));
+  });
+  const min = pad(lo) + ':00:00', max = (hi === 24 ? '24' : pad(hi)) + ':00:00';
+  if (calendar.getOption('slotMinTime') !== min) calendar.setOption('slotMinTime', min);
+  if (calendar.getOption('slotMaxTime') !== max) calendar.setOption('slotMaxTime', max);
+}
+
 document.addEventListener('DOMContentLoaded', () => {
   calendar = new FullCalendar.Calendar($('calendar'), {
     initialView: prefs.view,
     locale: 'ru',
     firstDay: 1,
-    height: 'auto',
+    height: fitScreen() ? '100%' : 'auto',
     headerToolbar: false,
     nowIndicator: true,
-    dayMaxEvents: 3,
+    dayMaxEvents: fitScreen() ? true : 3,
+    multiMonthMaxColumns: 4,
+    multiMonthMinWidth: 120,
+    fixedWeekCount: true,
     selectable: true,
     navLinks: true,
     eventDisplay: 'block',
     displayEventEnd: false,
     eventTimeFormat: { hour: '2-digit', minute: '2-digit' },
     scrollTime: '08:00:00',
+    // неделя: часовые строки растягиваются на всю высоту; по умолчанию 08–20,
+    // диапазон расширяется, если на неделе есть более раннее или позднее напоминание
+    slotDuration: '01:00:00',
+    expandRows: true,
+    slotMinTime: '08:00:00',
+    slotMaxTime: '20:00:00',
+    eventsSet: fitWeekHours,
     allDayText: 'весь день',
     views: { multiMonthYear: { dayMaxEvents: 4 } },
     eventSources: [orgSource, reminderSource],
@@ -1359,12 +1341,20 @@ document.addEventListener('DOMContentLoaded', () => {
       animateChange(info.view);
       updateSeg(info.view.type);
       renderLegend();
-    }
+      requestAnimationFrame(sizeYear);
+      setTimeout(sizeYear, 60);
+    },
+    windowResize: () => sizeYear()
+  });
+  desktopMQ.addEventListener('change', () => {
+    calendar.setOption('height', fitScreen() ? '100%' : 'auto');
+    calendar.setOption('dayMaxEvents', fitScreen() ? true : 3);
+    if (!fitScreen()) $('calendar').style.removeProperty('--ym-row');
+    sizeYear();
   });
   calendar.render();
   window.calendar = calendar; // для отладки из консоли
   renderUpcoming();
-  renderTrash();
   initCloud();
 
   $('nav-prev').onclick = () => calendar.prev();
@@ -1685,12 +1675,7 @@ $('imp-go').onclick = async () => {
   $('imp-go').disabled = true;
   $('imp-go').textContent = 'Загрузка…';
   try {
-    // строки, которые уже лежат в «Удалённых», не создаём заново, а возвращаем с новыми данными
-    const trashed = new Map(allReminders.filter(r => r.deleted).map(r => [r.id, r]));
-    const fresh = list.filter(r => !trashed.has(r.id));
-    await Promise.all(list.filter(r => trashed.has(r.id))
-      .map(r => persistUpdate({ ...trashed.get(r.id), ...r, deleted: false })));
-    if (fresh.length) await persistCreateMany(fresh);
+    await persistCreateMany(list);
     closeDialog(dlgImp);
     const first = list.map(r => r.date).sort()[0];
     calendar.gotoDate(first);
