@@ -1,0 +1,887 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Календарь массовых мероприятий</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📅</text></svg>">
+
+  <link href="https://cdn.jsdelivr.net/npm/fullcalendar@6.1.11/index.global.min.css" rel="stylesheet">
+  <script src="https://cdn.jsdelivr.net/npm/fullcalendar@6.1.11/index.global.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@fullcalendar/core@6.1.11/locales/ru.global.min.js"></script>
+
+  <style>
+    :root {
+      --bg: #f4f7fa;
+      --panel: #ffffff;
+      --text: #1a2b3c;
+      --muted: #5f7385;
+      --accent: #1a3a5c;
+      --border: #dde5ec;
+      --btn: #eef3f8;
+      --btn-hover: #d9e4ef;
+      --weekend: #fafbfc;
+      --today: #fff8e1;
+      --shadow: 0 2px 10px rgba(20, 40, 60, .07);
+      --fc-border-color: var(--border);
+      --fc-page-bg-color: var(--panel);
+      --fc-neutral-bg-color: var(--bg);
+      --fc-list-event-hover-bg-color: #f0f6ff;
+      --fc-today-bg-color: var(--today);
+    }
+    [data-theme="dark"] {
+      --bg: #11161c;
+      --panel: #1a2129;
+      --text: #e3e9ef;
+      --muted: #93a4b4;
+      --accent: #9cc3ea;
+      --border: #2c3641;
+      --btn: #232c36;
+      --btn-hover: #2e3946;
+      --weekend: #161c23;
+      --today: #2a2816;
+      --shadow: 0 2px 10px rgba(0, 0, 0, .35);
+      --fc-list-event-hover-bg-color: #24303c;
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: 'Segoe UI', Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+    }
+
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+      padding: 12px 20px;
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+      position: sticky;
+      top: 0;
+      z-index: 10;
+    }
+    header h1 { font-size: 1.15rem; margin: 0 auto 0 0; color: var(--accent); }
+    .search {
+      padding: 7px 10px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: var(--bg);
+      color: var(--text);
+      min-width: 220px;
+    }
+
+    button, .btn {
+      font: inherit;
+      font-size: .9rem;
+      padding: 6px 12px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--btn);
+      color: var(--text);
+      cursor: pointer;
+    }
+    button:hover, .btn:hover { background: var(--btn-hover); }
+    button.primary { background: #2f6fb3; border-color: #2f6fb3; color: #fff; }
+    button.primary:hover { background: #255d98; }
+    button.danger { background: #c62828; border-color: #c62828; color: #fff; }
+    button.danger:hover { background: #a91f1f; }
+
+    .layout {
+      display: grid;
+      grid-template-columns: 270px 1fr;
+      gap: 18px;
+      max-width: 1400px;
+      margin: 18px auto;
+      padding: 0 18px;
+    }
+    aside { display: flex; flex-direction: column; gap: 16px; }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px;
+      box-shadow: var(--shadow);
+    }
+    .card h2 { font-size: .95rem; margin: 0 0 10px; color: var(--accent); }
+
+    .legend label {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 4px 0;
+      font-size: .9rem;
+      cursor: pointer;
+    }
+    .swatch { width: 12px; height: 12px; border-radius: 3px; flex: none; }
+    .legend .count { margin-left: auto; color: var(--muted); font-size: .8rem; }
+
+    .upcoming { list-style: none; margin: 0; padding: 0; }
+    .upcoming li {
+      display: flex;
+      gap: 8px;
+      padding: 7px 4px;
+      border-bottom: 1px solid var(--border);
+      cursor: pointer;
+      font-size: .88rem;
+    }
+    .upcoming li:last-child { border-bottom: 0; }
+    .upcoming li:hover { background: var(--btn); }
+    .upcoming .when { color: var(--muted); font-size: .78rem; }
+    .upcoming .done { text-decoration: line-through; opacity: .6; }
+    .empty { color: var(--muted); font-size: .85rem; }
+
+    .tools { display: flex; flex-wrap: wrap; gap: 6px; }
+    .hint { color: var(--muted); font-size: .78rem; margin-top: 8px; line-height: 1.4; }
+
+    #calendar {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px;
+      box-shadow: var(--shadow);
+      min-width: 0;
+    }
+
+    .fc .fc-toolbar-title { font-size: 1.35rem; font-weight: 600; color: var(--accent); text-transform: capitalize; }
+    .fc .fc-button {
+      background: var(--btn) !important;
+      border: 1px solid var(--border) !important;
+      color: var(--text) !important;
+      text-transform: none !important;
+      font-weight: 500;
+      box-shadow: none !important;
+    }
+    .fc .fc-button:hover { background: var(--btn-hover) !important; }
+    .fc .fc-button-active { background: var(--btn-hover) !important; border-color: var(--muted) !important; }
+    .fc .fc-col-header-cell-cushion, .fc .fc-daygrid-day-number, .fc .fc-list-day-text, .fc .fc-list-day-side-text { color: var(--text); text-decoration: none; }
+    .fc .fc-day-sat, .fc .fc-day-sun { background-color: var(--weekend); }
+    .fc .fc-daygrid-day:hover { background: var(--btn); cursor: copy; }
+    .fc-event { border-radius: 4px; font-size: .8rem; cursor: pointer; }
+    .fc-daygrid-block-event .fc-event-main { white-space: normal; line-height: 1.25; }
+    .fc-event.reminder { border-style: dashed !important; }
+    .fc-event.is-done { opacity: .55; text-decoration: line-through; }
+    .fc .fc-list-event:hover td { background: var(--fc-list-event-hover-bg-color); }
+    .fc-theme-standard .fc-list-day-cushion { background: var(--bg); }
+    .fc .fc-multimonth { border-color: var(--border); }
+
+    dialog {
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 0;
+      width: min(460px, 94vw);
+      background: var(--panel);
+      color: var(--text);
+      box-shadow: 0 10px 40px rgba(0, 0, 0, .25);
+    }
+    dialog::backdrop { background: rgba(10, 20, 30, .45); }
+    dialog form, dialog .body { padding: 18px 20px; display: flex; flex-direction: column; gap: 12px; }
+    dialog h3 { margin: 0; color: var(--accent); }
+    dialog label { display: flex; flex-direction: column; gap: 4px; font-size: .85rem; color: var(--muted); }
+    dialog input[type=text], dialog input[type=date], dialog input[type=time], dialog textarea {
+      font: inherit;
+      color: var(--text);
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 7px 9px;
+    }
+    dialog textarea { min-height: 70px; resize: vertical; }
+    .row { display: flex; gap: 10px; }
+    .row > * { flex: 1; }
+    .check { flex-direction: row !important; align-items: center; gap: 8px !important; color: var(--text) !important; }
+    .colors { display: flex; gap: 8px; }
+    .colors input { display: none; }
+    .colors label span {
+      display: block; width: 24px; height: 24px; border-radius: 50%;
+      border: 3px solid transparent; cursor: pointer;
+    }
+    .colors input:checked + span { border-color: var(--text); }
+    .actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 6px; }
+    .actions .left { margin-right: auto; }
+    .meta { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; font-size: .92rem; }
+    .meta dt { color: var(--muted); }
+    .meta dd { margin: 0; }
+
+    .toast {
+      position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%);
+      background: #1a2b3c; color: #fff; padding: 10px 18px; border-radius: 8px;
+      font-size: .9rem; opacity: 0; transition: opacity .25s; pointer-events: none; z-index: 100;
+    }
+    .toast.show { opacity: 1; }
+
+    @media (max-width: 900px) {
+      .layout { grid-template-columns: 1fr; }
+      aside { order: 2; }
+      .search { min-width: 0; flex: 1; }
+    }
+    @media (max-width: 600px) {
+      .fc .fc-toolbar { flex-direction: column; gap: 8px; }
+      .fc .fc-toolbar-title { font-size: 1.1rem; }
+      header h1 { width: 100%; }
+    }
+    @media print {
+      header, aside { display: none; }
+      .layout { display: block; margin: 0; }
+      #calendar { box-shadow: none; border: 0; }
+    }
+  </style>
+</head>
+<body>
+
+<header>
+  <h1>📅 Календарь массовых мероприятий</h1>
+  <input id="search" class="search" type="search" placeholder="Поиск мероприятий и напоминаний…">
+  <button id="btn-new" class="primary" title="Клавиша N">+ Напоминание</button>
+  <button id="btn-theme" title="Сменить тему">🌙</button>
+</header>
+
+<div class="layout">
+  <aside>
+    <div class="card">
+      <h2>Блоки</h2>
+      <div id="legend" class="legend"></div>
+    </div>
+
+    <div class="card">
+      <h2>Ближайшие напоминания</h2>
+      <ul id="upcoming" class="upcoming"></ul>
+    </div>
+
+    <div class="card">
+      <h2>Данные</h2>
+      <div class="tools">
+        <button id="btn-export">Экспорт JSON</button>
+        <button id="btn-import">Импорт JSON</button>
+        <button id="btn-ics">Экспорт в .ics</button>
+        <button id="btn-notify">🔔 Уведомления</button>
+        <button id="btn-print">🖨 Печать</button>
+      </div>
+      <input id="file-import" type="file" accept="application/json" hidden>
+      <div class="hint">
+        Напоминания сохраняются в этом браузере. Используйте «Экспорт JSON», чтобы перенести их на другое устройство.<br>
+        Щёлкните по дню — новое напоминание. Выделите несколько дней — многодневное. Напоминания можно перетаскивать.<br>
+        Клавиши: <b>N</b> — новое, <b>T</b> — сегодня, <b>←/→</b> — листать.
+      </div>
+    </div>
+  </aside>
+
+  <main id="calendar"></main>
+</div>
+
+<!-- Reminder editor -->
+<dialog id="dlg-reminder">
+  <form method="dialog" id="form-reminder">
+    <h3 id="rem-heading">Новое напоминание</h3>
+    <label>Текст
+      <input type="text" name="title" required maxlength="200" placeholder="Что нужно сделать?" autocomplete="off">
+    </label>
+    <div class="row">
+      <label>Дата
+        <input type="date" name="date" required>
+      </label>
+      <label>До (необязательно)
+        <input type="date" name="endDate">
+      </label>
+    </div>
+    <div class="row">
+      <label>Время (необязательно)
+        <input type="time" name="time">
+      </label>
+      <label class="check" style="align-self:end;padding-bottom:8px">
+        <input type="checkbox" name="notify"> Уведомить
+      </label>
+    </div>
+    <label>Заметки
+      <textarea name="notes" maxlength="2000"></textarea>
+    </label>
+    <div>
+      <div style="font-size:.85rem;color:var(--muted);margin-bottom:6px">Цвет</div>
+      <div class="colors" id="color-picker"></div>
+    </div>
+    <label class="check"><input type="checkbox" name="done"> Выполнено</label>
+    <div class="actions">
+      <button type="button" class="danger left" id="rem-delete">Удалить</button>
+      <button type="button" id="rem-cancel">Отмена</button>
+      <button type="submit" class="primary">Сохранить</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- Org event details -->
+<dialog id="dlg-event">
+  <div class="body">
+    <h3 id="ev-title"></h3>
+    <dl class="meta">
+      <dt>Блок</dt><dd id="ev-block"></dd>
+      <dt>Дата</dt><dd id="ev-date"></dd>
+      <dt>Тип</dt><dd id="ev-type"></dd>
+    </dl>
+    <div class="actions">
+      <button type="button" id="ev-add">+ Напоминание на этот день</button>
+      <button type="button" class="primary" id="ev-close">Закрыть</button>
+    </div>
+  </div>
+</dialog>
+
+<div id="toast" class="toast"></div>
+
+<script>
+/* ======================= Исходные данные ======================= */
+const eventsData = [
+  { id: '1', title: 'Табели', block: 'HR', type: 'monthly', days: [15, 30], adjustWeekend: true },
+  { id: '2', title: 'Прием совместителей (проектная деятельность)', block: 'HR', type: 'range', startDate: '2027-03-01', endDate: '2027-03-31' },
+  { id: '3', title: 'Перенос отпусков', block: 'HR', type: 'range', startDate: '2027-10-11', endDate: '2027-10-17' },
+  { id: '4', title: 'Планирование отпусков на следующий год', block: 'HR', type: 'range', startDate: '2027-11-08', endDate: '2027-11-26' },
+  { id: '5', title: 'Годовая инвентаризация', block: 'Бухгалтерия', type: 'none' },
+  { id: '6', title: 'Авансовые по почтовым расходам', block: 'Бухгалтерия', type: 'monthly_weekdays', dayOfMonth: 1, weekdays: [3, 5] },
+  { id: '7', title: 'Изменение оплаты труда', block: 'Оплата труда', type: 'range', startDate: '2027-10-01', endDate: '2027-10-31' },
+  { id: '8', title: 'Инструктажи', block: 'Отдел охраны труда', type: 'none' },
+  { id: '9', title: 'Отчеты по ТП', block: 'Отдел поддержки', type: 'quarterly' }
+];
+
+const colorMap = {
+  'HR': '#4A90E2',
+  'Бухгалтерия': '#2BB596',
+  'Оплата труда': '#F5A623',
+  'Отдел охраны труда': '#D0021B',
+  'Отдел поддержки': '#9013FE'
+};
+const MY_BLOCK = 'Мои напоминания';
+const REMINDER_COLORS = ['#e8590c', '#2f9e44', '#1971c2', '#c2255c', '#7048e8', '#495057'];
+const TYPE_LABELS = {
+  range: 'Период', monthly: 'Ежемесячно', monthly_weekdays: 'Ежемесячно + по дням недели',
+  quarterly: 'Ежеквартально', none: 'Без фиксированной даты'
+};
+
+/* ======================= Хранилище ======================= */
+const LS = {
+  reminders: 'cal.reminders.v1',
+  prefs: 'cal.prefs.v1',
+  notified: 'cal.notified.v1'
+};
+function load(key, fallback) {
+  try { const v = JSON.parse(localStorage.getItem(key)); return v ?? fallback; }
+  catch { return fallback; }
+}
+function save(key, value) { localStorage.setItem(key, JSON.stringify(value)); }
+
+let reminders = load(LS.reminders, []);
+const prefs = Object.assign({ theme: null, hidden: [], view: 'dayGridMonth' }, load(LS.prefs, {}));
+const notified = new Set(load(LS.notified, []));
+
+function saveReminders() { save(LS.reminders, reminders); }
+function savePrefs() { save(LS.prefs, prefs); }
+
+/* ======================= Даты ======================= */
+function fmt(date) {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+function parseDate(s) { return new Date(s + 'T00:00:00'); }
+function addDays(dateStr, n) { const d = parseDate(dateStr); d.setDate(d.getDate() + n); return fmt(d); }
+function hhmm(date) { return String(date.getHours()).padStart(2, '0') + ':' + String(date.getMinutes()).padStart(2, '0'); }
+const dateFmt = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' });
+const shortFmt = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'short', weekday: 'short' });
+function humanDate(s) { return dateFmt.format(parseDate(s)); }
+
+/* ======================= Генерация мероприятий ======================= */
+function generateEvents(data, year) {
+  const events = [];
+  const seen = new Set();
+  const push = (item, start, end) => {
+    const key = `${item.id}|${start}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    const color = colorMap[item.block] || '#7B8D93';
+    events.push({
+      id: `org-${key}`, title: item.title, start, end, allDay: true,
+      backgroundColor: color, borderColor: color,
+      extendedProps: { kind: 'org', block: item.block, sourceId: item.id, type: item.type }
+    });
+  };
+
+  data.forEach(item => {
+    if (item.type === 'range') {
+      if (parseDate(item.startDate).getFullYear() === year || parseDate(item.endDate).getFullYear() === year) {
+        push(item, item.startDate, addDays(item.endDate, 1));
+      }
+    }
+    if (item.type === 'monthly') {
+      for (let month = 0; month < 12; month++) {
+        item.days.forEach(day => {
+          // если такого дня в месяце нет — берём последний день месяца (например 30 февраля → 28/29)
+          const last = new Date(year, month + 1, 0).getDate();
+          const date = new Date(year, month, Math.min(day, last));
+          if (item.adjustWeekend) {
+            const wd = date.getDay();
+            if (wd === 6) date.setDate(date.getDate() - 1); // суббота → пятница
+            if (wd === 0) date.setDate(date.getDate() + 1); // воскресенье → понедельник
+          }
+          push(item, fmt(date));
+        });
+      }
+    }
+    if (item.type === 'monthly_weekdays') {
+      for (let month = 0; month < 12; month++) {
+        push(item, fmt(new Date(year, month, item.dayOfMonth)));
+        for (let day = 1; day <= 31; day++) {
+          const date = new Date(year, month, day);
+          if (date.getMonth() !== month) break;
+          if (item.weekdays.includes(date.getDay())) push(item, fmt(date));
+        }
+      }
+    }
+    if (item.type === 'quarterly') {
+      ['01-01', '04-01', '07-01', '10-01'].forEach(q => push(item, `${year}-${q}`));
+    }
+  });
+  return events;
+}
+
+const yearCache = new Map();
+function orgEventsForYear(y) {
+  if (!yearCache.has(y)) yearCache.set(y, generateEvents(eventsData, y));
+  return yearCache.get(y);
+}
+
+/* ======================= Фильтры ======================= */
+let query = '';
+const matchesQuery = title => !query || title.toLowerCase().includes(query);
+const isHidden = block => prefs.hidden.includes(block);
+
+function orgSource(info, success) {
+  const out = [];
+  for (let y = info.start.getFullYear(); y <= info.end.getFullYear(); y++) {
+    orgEventsForYear(y).forEach(e => {
+      if (!isHidden(e.extendedProps.block) && matchesQuery(e.title)) out.push(e);
+    });
+  }
+  success(out);
+}
+
+function reminderToEvent(r) {
+  const color = r.color || REMINDER_COLORS[0];
+  const ev = {
+    id: `rem-${r.id}`, title: (r.time ? '' : '🔔 ') + r.title,
+    backgroundColor: color, borderColor: color, editable: true,
+    classNames: ['reminder', r.done ? 'is-done' : ''],
+    extendedProps: { kind: 'reminder', block: MY_BLOCK, reminderId: r.id }
+  };
+  if (r.time && !r.endDate) {
+    ev.start = `${r.date}T${r.time}`;
+    ev.allDay = false;
+  } else {
+    ev.start = r.date;
+    ev.allDay = true;
+    if (r.endDate && r.endDate > r.date) ev.end = addDays(r.endDate, 1);
+  }
+  return ev;
+}
+
+function reminderSource(info, success) {
+  if (isHidden(MY_BLOCK)) return success([]);
+  success(reminders.filter(r => matchesQuery(r.title + ' ' + (r.notes || ''))).map(reminderToEvent));
+}
+
+/* ======================= Тема ======================= */
+function applyTheme() {
+  const dark = prefs.theme ? prefs.theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
+  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+  document.getElementById('btn-theme').textContent = dark ? '☀️' : '🌙';
+}
+document.getElementById('btn-theme').onclick = () => {
+  prefs.theme = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+  savePrefs(); applyTheme();
+};
+applyTheme();
+
+/* ======================= UI: легенда, ближайшие ======================= */
+function renderLegend() {
+  const el = document.getElementById('legend');
+  el.innerHTML = '';
+  const year = calendar ? calendar.getDate().getFullYear() : new Date().getFullYear();
+  const counts = {};
+  orgEventsForYear(year).forEach(e => counts[e.extendedProps.block] = (counts[e.extendedProps.block] || 0) + 1);
+  counts[MY_BLOCK] = reminders.length;
+
+  const blocks = [...Object.keys(colorMap), MY_BLOCK];
+  blocks.forEach(block => {
+    const label = document.createElement('label');
+    const cb = document.createElement('input');
+    cb.type = 'checkbox';
+    cb.checked = !isHidden(block);
+    cb.onchange = () => {
+      prefs.hidden = cb.checked ? prefs.hidden.filter(b => b !== block) : [...prefs.hidden, block];
+      savePrefs(); calendar.refetchEvents();
+    };
+    const sw = document.createElement('span');
+    sw.className = 'swatch';
+    sw.style.background = colorMap[block] || REMINDER_COLORS[0];
+    const name = document.createElement('span');
+    name.textContent = block;
+    const count = document.createElement('span');
+    count.className = 'count';
+    count.textContent = counts[block] || 0;
+    count.title = block === MY_BLOCK ? 'Всего напоминаний' : `Событий в ${year} году`;
+    label.append(cb, sw, name, count);
+    el.append(label);
+  });
+}
+
+function renderUpcoming() {
+  const ul = document.getElementById('upcoming');
+  ul.innerHTML = '';
+  const today = fmt(new Date());
+  const list = reminders
+    .filter(r => (r.endDate || r.date) >= today && !r.done)
+    .sort((a, b) => (a.date + (a.time || '')).localeCompare(b.date + (b.time || '')))
+    .slice(0, 8);
+  if (!list.length) {
+    ul.innerHTML = '<li class="empty" style="cursor:default">Нет предстоящих напоминаний. Щёлкните по дню в календаре, чтобы добавить.</li>';
+    return;
+  }
+  list.forEach(r => {
+    const li = document.createElement('li');
+    const sw = document.createElement('span');
+    sw.className = 'swatch'; sw.style.background = r.color; sw.style.marginTop = '4px';
+    const box = document.createElement('div');
+    const t = document.createElement('div'); t.textContent = r.title;
+    const w = document.createElement('div'); w.className = 'when';
+    w.textContent = shortFmt.format(parseDate(r.date)) + (r.time ? ', ' + r.time : '') +
+      (r.endDate ? ' — ' + shortFmt.format(parseDate(r.endDate)) : '') +
+      (r.date === today ? ' · сегодня' : '');
+    box.append(t, w);
+    li.append(sw, box);
+    li.onclick = () => { calendar.gotoDate(r.date); openReminder(r); };
+    ul.append(li);
+  });
+}
+
+function refreshAll() {
+  calendar.refetchEvents();
+  renderLegend();
+  renderUpcoming();
+}
+
+/* ======================= Диалог напоминания ======================= */
+const dlgRem = document.getElementById('dlg-reminder');
+const form = document.getElementById('form-reminder');
+let editingId = null;
+
+const picker = document.getElementById('color-picker');
+REMINDER_COLORS.forEach((c, i) => {
+  const l = document.createElement('label');
+  l.innerHTML = `<input type="radio" name="color" value="${c}"${i === 0 ? ' checked' : ''}><span style="background:${c}"></span>`;
+  picker.append(l);
+});
+
+function openReminder(r, defaults = {}) {
+  editingId = r ? r.id : null;
+  form.reset();
+  const v = r || Object.assign({ title: '', date: fmt(new Date()), color: REMINDER_COLORS[0] }, defaults);
+  form.title.value = v.title || '';
+  form.date.value = v.date || '';
+  form.endDate.value = v.endDate || '';
+  form.time.value = v.time || '';
+  form.notes.value = v.notes || '';
+  form.notify.checked = !!v.notify;
+  form.done.checked = !!v.done;
+  const radio = form.querySelector(`input[name=color][value="${v.color}"]`) || form.querySelector('input[name=color]');
+  radio.checked = true;
+  document.getElementById('rem-heading').textContent = r ? 'Редактировать напоминание' : 'Новое напоминание';
+  document.getElementById('rem-delete').style.display = r ? '' : 'none';
+  dlgRem.showModal();
+  form.title.focus();
+}
+
+form.addEventListener('submit', e => {
+  e.preventDefault();
+  const data = {
+    title: form.title.value.trim(),
+    date: form.date.value,
+    endDate: form.endDate.value && form.endDate.value > form.date.value ? form.endDate.value : '',
+    time: form.time.value,
+    notes: form.notes.value.trim(),
+    notify: form.notify.checked,
+    done: form.done.checked,
+    color: form.querySelector('input[name=color]:checked').value
+  };
+  if (!data.title || !data.date) return;
+  if (data.notify && data.time) askNotifyPermission();
+
+  if (editingId) {
+    const r = reminders.find(x => x.id === editingId);
+    if ((r.date !== data.date || r.time !== data.time)) notified.delete(r.id);
+    Object.assign(r, data, { updatedAt: Date.now() });
+    toast('Напоминание обновлено');
+  } else {
+    reminders.push({ id: crypto.randomUUID ? crypto.randomUUID() : String(Date.now()), ...data, createdAt: Date.now() });
+    toast('Напоминание сохранено');
+  }
+  saveReminders();
+  dlgRem.close();
+  refreshAll();
+});
+
+document.getElementById('rem-cancel').onclick = () => dlgRem.close();
+document.getElementById('rem-delete').onclick = () => {
+  if (!editingId || !confirm('Удалить это напоминание?')) return;
+  const removed = reminders.find(r => r.id === editingId);
+  reminders = reminders.filter(r => r.id !== editingId);
+  saveReminders();
+  dlgRem.close();
+  refreshAll();
+  toast('Напоминание удалено', () => { reminders.push(removed); saveReminders(); refreshAll(); });
+};
+
+/* ======================= Диалог мероприятия ======================= */
+const dlgEv = document.getElementById('dlg-event');
+let evDate = null;
+function openOrgEvent(event) {
+  const p = event.extendedProps;
+  document.getElementById('ev-title').textContent = event.title;
+  document.getElementById('ev-block').textContent = p.block;
+  let dateText = humanDate(event.startStr);
+  if (event.end) {
+    const last = addDays(fmt(event.end), -1);
+    if (last !== event.startStr) dateText += ' — ' + humanDate(last);
+  }
+  document.getElementById('ev-date').textContent = dateText;
+  document.getElementById('ev-type').textContent = TYPE_LABELS[p.type] || p.type;
+  evDate = event.startStr;
+  dlgEv.showModal();
+}
+document.getElementById('ev-close').onclick = () => dlgEv.close();
+document.getElementById('ev-add').onclick = () => { dlgEv.close(); openReminder(null, { date: evDate }); };
+
+/* ======================= Календарь ======================= */
+let calendar;
+document.addEventListener('DOMContentLoaded', () => {
+  calendar = new FullCalendar.Calendar(document.getElementById('calendar'), {
+    initialView: prefs.view,
+    locale: 'ru',
+    firstDay: 1,
+    height: 'auto',
+    nowIndicator: true,
+    dayMaxEvents: 4,
+    selectable: true,
+    selectMirror: true,
+    navLinks: true,
+    eventDisplay: 'block',
+    headerToolbar: {
+      left: 'prev,next today',
+      center: 'title',
+      right: 'multiMonthYear,dayGridMonth,timeGridWeek,listMonth'
+    },
+    buttonText: { today: 'Сегодня', year: 'Год', month: 'Месяц', week: 'Неделя', list: 'Список' },
+    eventSources: [orgSource, reminderSource],
+    eventOrder: (a, b) => (a.extendedProps.kind === 'reminder' ? -1 : 1) - (b.extendedProps.kind === 'reminder' ? -1 : 1) || a.title.localeCompare(b.title),
+
+    dateClick: info => openReminder(null, {
+      date: fmt(info.date),
+      time: info.allDay ? '' : hhmm(info.date)
+    }),
+    select: info => {
+      calendar.unselect();
+      if (!info.allDay) return;
+      const last = addDays(fmt(info.end), -1);
+      if (last === info.startStr) return; // одиночный клик обрабатывает dateClick
+      openReminder(null, { date: info.startStr, endDate: last });
+    },
+    eventClick: info => {
+      info.jsEvent.preventDefault();
+      if (info.event.extendedProps.kind === 'reminder') {
+        openReminder(reminders.find(r => r.id === info.event.extendedProps.reminderId));
+      } else {
+        openOrgEvent(info.event);
+      }
+    },
+    eventDidMount: info => {
+      const p = info.event.extendedProps;
+      let tip = `${info.event.title} (${p.block})`;
+      if (p.kind === 'reminder') {
+        const r = reminders.find(x => x.id === p.reminderId);
+        if (r && r.notes) tip += '\n' + r.notes;
+      }
+      info.el.title = tip;
+    },
+    eventDrop: syncReminderFromEvent,
+    eventResize: syncReminderFromEvent,
+    datesSet: info => {
+      if (prefs.view !== info.view.type) { prefs.view = info.view.type; savePrefs(); }
+      renderLegend();
+    }
+  });
+  calendar.render();
+  renderUpcoming();
+  checkNotifications();
+  setInterval(checkNotifications, 30000);
+});
+
+function syncReminderFromEvent(info) {
+  const r = reminders.find(x => x.id === info.event.extendedProps.reminderId);
+  if (!r) return info.revert();
+  const ev = info.event;
+  r.date = fmt(ev.start);
+  if (ev.allDay) {
+    r.time = '';
+    const last = ev.end ? addDays(fmt(ev.end), -1) : r.date;
+    r.endDate = last > r.date ? last : '';
+  } else {
+    r.time = hhmm(ev.start);
+    r.endDate = '';
+  }
+  notified.delete(r.id);
+  r.updatedAt = Date.now();
+  saveReminders();
+  refreshAll();
+  toast('Перенесено на ' + humanDate(r.date) + (r.time ? ', ' + r.time : ''));
+}
+
+/* ======================= Поиск ======================= */
+let searchTimer;
+document.getElementById('search').addEventListener('input', e => {
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(() => {
+    query = e.target.value.trim().toLowerCase();
+    calendar.refetchEvents();
+  }, 150);
+});
+
+/* ======================= Уведомления ======================= */
+function askNotifyPermission() {
+  if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission();
+}
+document.getElementById('btn-notify').onclick = async () => {
+  if (!('Notification' in window)) return toast('Браузер не поддерживает уведомления');
+  const p = await Notification.requestPermission();
+  toast(p === 'granted' ? 'Уведомления включены (пока вкладка открыта)' : 'Уведомления запрещены в браузере');
+};
+
+function checkNotifications() {
+  const now = new Date();
+  const today = fmt(now);
+  const nowTime = hhmm(now);
+  let changed = false;
+  reminders.forEach(r => {
+    if (!r.notify || r.done || !r.time || notified.has(r.id)) return;
+    if (r.date < today || (r.date === today && r.time <= nowTime)) {
+      notified.add(r.id); changed = true;
+      // не беспокоим о совсем старых (больше суток назад)
+      if ((now - new Date(`${r.date}T${r.time}`)) > 86400000) return;
+      if ('Notification' in window && Notification.permission === 'granted') {
+        new Notification('🔔 ' + r.title, { body: r.notes || `${humanDate(r.date)}, ${r.time}` });
+      } else {
+        toast('🔔 ' + r.title);
+      }
+    }
+  });
+  if (changed) save(LS.notified, [...notified]);
+}
+
+/* ======================= Экспорт / импорт ======================= */
+function download(name, text, type) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([text], { type }));
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+document.getElementById('btn-export').onclick = () => {
+  download(`reminders-${fmt(new Date())}.json`, JSON.stringify({ version: 1, reminders }, null, 2), 'application/json');
+};
+
+document.getElementById('btn-import').onclick = () => document.getElementById('file-import').click();
+document.getElementById('file-import').onchange = async e => {
+  const file = e.target.files[0];
+  e.target.value = '';
+  if (!file) return;
+  try {
+    const data = JSON.parse(await file.text());
+    const list = Array.isArray(data) ? data : data.reminders;
+    if (!Array.isArray(list)) throw new Error('bad format');
+    const ids = new Set(reminders.map(r => r.id));
+    let added = 0;
+    list.forEach(r => {
+      if (!r || typeof r.title !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(r.date)) return;
+      if (ids.has(r.id)) return;
+      reminders.push({
+        id: r.id || String(Date.now() + Math.random()), title: r.title, date: r.date,
+        endDate: r.endDate || '', time: r.time || '', notes: r.notes || '',
+        notify: !!r.notify, done: !!r.done, color: r.color || REMINDER_COLORS[0]
+      });
+      added++;
+    });
+    saveReminders(); refreshAll();
+    toast(`Импортировано напоминаний: ${added}`);
+  } catch {
+    toast('Не удалось прочитать файл');
+  }
+};
+
+function icsEscape(s) { return String(s).replace(/\\/g, '\\\\').replace(/\n/g, '\\n').replace(/([,;])/g, '\\$1'); }
+document.getElementById('btn-ics').onclick = () => {
+  const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
+  const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Calendar//RU', 'CALSCALE:GREGORIAN'];
+  reminders.forEach(r => {
+    const d = r.date.replace(/-/g, '');
+    lines.push('BEGIN:VEVENT', `UID:${r.id}@calendar`, `DTSTAMP:${stamp}`, `SUMMARY:${icsEscape(r.title)}`);
+    if (r.time && !r.endDate) {
+      lines.push(`DTSTART:${d}T${r.time.replace(':', '')}00`);
+      if (r.notify) lines.push('BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${icsEscape(r.title)}`, 'TRIGGER:-PT10M', 'END:VALARM');
+    } else {
+      lines.push(`DTSTART;VALUE=DATE:${d}`, `DTEND;VALUE=DATE:${addDays(r.endDate || r.date, 1).replace(/-/g, '')}`);
+    }
+    if (r.notes) lines.push(`DESCRIPTION:${icsEscape(r.notes)}`);
+    lines.push('END:VEVENT');
+  });
+  lines.push('END:VCALENDAR');
+  download('reminders.ics', lines.join('\r\n'), 'text/calendar');
+};
+
+document.getElementById('btn-print').onclick = () => window.print();
+document.getElementById('btn-new').onclick = () => openReminder(null, { date: fmt(calendar.getDate()) });
+
+/* ======================= Тост ======================= */
+let toastTimer;
+function toast(msg, undo) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.style.pointerEvents = undo ? 'auto' : 'none';
+  if (undo) {
+    const b = document.createElement('button');
+    b.textContent = 'Отменить';
+    b.style.marginLeft = '12px';
+    b.onclick = () => { undo(); el.classList.remove('show'); };
+    el.append(b);
+  }
+  el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), undo ? 6000 : 2500);
+}
+
+/* ======================= Клавиатура ======================= */
+document.addEventListener('keydown', e => {
+  if (e.target.closest('input, textarea, dialog') || e.ctrlKey || e.metaKey || e.altKey) return;
+  const k = e.key.toLowerCase();
+  if (k === 'n' || k === 'т') { e.preventDefault(); openReminder(null, { date: fmt(new Date()) }); }
+  else if (k === 't' || k === 'е') calendar.today();
+  else if (e.key === 'ArrowLeft') calendar.prev();
+  else if (e.key === 'ArrowRight') calendar.next();
+  else if (k === '/') { e.preventDefault(); document.getElementById('search').focus(); }
+});
+
+// Синхронизация между вкладками
+window.addEventListener('storage', e => {
+  if (e.key === LS.reminders) { reminders = load(LS.reminders, []); refreshAll(); }
+});
+</script>
+</body>
+</html>
