@@ -26,8 +26,9 @@ service cloud.firestore {
 
     function validReminder(d) {
       return d.keys().hasOnly(['title', 'date', 'endDate', 'time', 'notes', 'color', 'done', 'notify',
-                               'ownerUid', 'ownerName', 'createdAt', 'updatedAt', 'updatedBy'])
+                               'ownerUid', 'ownerName', 'createdAt', 'updatedAt', 'updatedBy', 'deleted'])
         && validTiming(d)
+        && (!('deleted' in d) || d.deleted is bool)
         && d.color is string && d.color.matches('^#[0-9a-fA-F]{6}$')
         && d.notify is bool
         && d.ownerName is string && d.ownerName.size() <= 100;

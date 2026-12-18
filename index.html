@@ -170,6 +170,26 @@
     .agenda .bar { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--c); margin-right: 6px; vertical-align: 1px; }
     .empty { color: var(--muted); font-size: .86rem; line-height: 1.5; }
 
+    #trash-count { margin-left: 4px; letter-spacing: 0; font-variant-numeric: tabular-nums; }
+    .trash { list-style: none; margin: 0 0 8px; padding: 0; }
+    .trash li {
+      display: grid; grid-template-columns: 1fr auto; gap: 10px; align-items: center;
+      padding: 8px 0; border-top: 1px solid var(--line-2);
+      animation: rise .35s var(--ease) both; animation-delay: calc(var(--i, 0) * 35ms);
+      transition: opacity .25s, transform .25s var(--ease);
+    }
+    .trash li:first-child { border-top: 0; padding-top: 0; }
+    .trash li.leaving { opacity: 0; transform: translateX(12px); }
+    .trash .t { font-size: .86rem; line-height: 1.3; color: var(--ink-2); text-decoration: line-through; text-decoration-color: var(--muted); }
+    .trash .m { font-size: .72rem; color: var(--muted); margin-top: 3px; }
+    .trash .bar { display: inline-block; width: 6px; height: 6px; border-radius: 2px; background: var(--c); margin-right: 6px; vertical-align: 1px; }
+    .trash .restore {
+      background: none; border: 1px solid var(--line); border-radius: 999px;
+      padding: 3px 10px; font-size: .74rem; color: var(--ink-2); white-space: nowrap;
+      transition: border-color .15s, color .15s, background-color .15s;
+    }
+    .trash .restore:hover { border-color: var(--ink); color: var(--ink); background: var(--tint); }
+
     .drop {
       display: block; width: 100%; text-align: left;
       border: 1.5px dashed var(--line); border-radius: 10px; background: transparent;
@@ -468,6 +488,12 @@
       </button>
       <input id="file-xlsx" type="file" accept=".xlsx,.xls,.xlsm,.ods,.csv" hidden>
     </section>
+
+    <section id="trash-sec" hidden>
+      <p class="label">Удалённые <span id="trash-count"></span></p>
+      <ul id="trash" class="trash"></ul>
+      <button id="trash-more" class="link" type="button" hidden></button>
+    </section>
   </aside>
 
   <div class="cal-wrap">
@@ -583,13 +609,18 @@ function load(key, fallback) {
 function save(key, value) { localStorage.setItem(key, JSON.stringify(value)); }
 localStorage.removeItem('cal.notified.v1'); // уведомления убраны
 
-let reminders = load(LS.reminders, []);
+// allReminders — все напоминания, включая удалённые (deleted: true, лежат в «Удалённых»);
+// reminders — только действующие.
+let allReminders = load(LS.reminders, []);
+let reminders = [];
+function setReminders(list) { allReminders = list; reminders = list.filter(r => !r.deleted); }
+setReminders(allReminders);
 const prefs = Object.assign({ theme: null, hidden: [], view: 'dayGridMonth' }, load(LS.prefs, {}));
 // Изменения встроенных мероприятий: id = «<номер мероприятия>_<исходная дата>»
 let overrides = new Map(Object.entries(load(LS.overrides, {})));
 const ovId = (src, orig) => `${src}_${orig}`;
 
-function saveReminders() { if (!CLOUD) save(LS.reminders, reminders); }
+function saveReminders() { if (!CLOUD) save(LS.reminders, allReminders); }
 function saveOverrides() { if (!CLOUD) save(LS.overrides, Object.fromEntries(overrides)); }
 function savePrefs() { save(LS.prefs, prefs); }
 const newId = () => crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(36).slice(2);
@@ -601,7 +632,7 @@ const CLOUD = !!FIREBASE_CONFIG;
 let cloud = null;
 let user = null;
 let localPending = [];
-if (CLOUD) { localPending = reminders; reminders = []; overrides = new Map(); }
+if (CLOUD) { localPending = reminders; setReminders([]); overrides = new Map(); }
 
 const isMine = r => !CLOUD || (!!user && r.ownerUid === user.uid);
 const canWrite = () => !CLOUD || (!!cloud && !!user);
@@ -614,23 +645,27 @@ function cloudError(err) {
 }
 function persistCreate(r) {
   if (CLOUD) return cloud.create(r, user).catch(cloudError);
-  reminders.push(r); saveReminders(); refreshAll();
+  setReminders([...allReminders, r]); saveReminders(); refreshAll();
 }
 function persistCreateMany(list) {
   if (CLOUD) return cloud.createMany(list, user);
-  reminders.push(...list); saveReminders(); refreshAll();
+  setReminders([...allReminders, ...list]); saveReminders(); refreshAll();
   return Promise.resolve();
 }
 function persistUpdate(r) {
   if (CLOUD) return cloud.update(r, user).catch(cloudError);
-  const i = reminders.findIndex(x => x.id === r.id);
-  if (i >= 0) reminders[i] = r;
+  const who = user && user.displayName;
+  setReminders(allReminders.map(x => x.id === r.id ? { ...r, ...(who ? { updatedBy: who } : {}), updatedAt: Date.now() } : x));
   saveReminders(); refreshAll();
 }
+// Удаление — мягкое: напоминание попадает в «Удалённые» и его можно вернуть с прежним автором.
 function persistDelete(id) {
-  if (CLOUD) return cloud.remove(id).catch(cloudError);
-  reminders = reminders.filter(r => r.id !== id);
-  saveReminders(); refreshAll();
+  const r = allReminders.find(x => x.id === id);
+  if (r) return persistUpdate({ ...r, deleted: true });
+}
+function persistRestore(id) {
+  const r = allReminders.find(x => x.id === id);
+  if (r) return persistUpdate({ ...r, deleted: false });
 }
 function persistOverride(o) {
   if (CLOUD) return cloud.setOverride(o, user).catch(cloudError);
@@ -683,7 +718,7 @@ async function initCloud() {
   try {
     const { connectCloud } = await import('./cloud.js');
     cloud = connectCloud(FIREBASE_CONFIG, {
-      onReminders: list => { reminders = list; refreshAll(); },
+      onReminders: list => { setReminders(list); refreshAll(); },
       onOverrides: list => { overrides = new Map(list.map(o => [o.id, o])); refreshAll(); },
       onUser: u => { user = u; renderAuth(); refreshAll(); offerMigration(); },
       onStatus: setStatus
@@ -924,10 +959,90 @@ function renderUpcoming() {
   });
 }
 
+/* ---------- Удалённые: и напоминания, и встроенные мероприятия; любую запись можно вернуть ---------- */
+const TRASH_PAGE = 8;
+let trashAll = false;
+const sourceOf = src => eventsData.find(x => x.id === src);
+
+function trashItems() {
+  const items = allReminders.filter(r => r.deleted).map(r => ({
+    kind: 'reminder', id: r.id, title: r.title, date: r.date, endDate: r.endDate,
+    block: MY_BLOCK, color: r.color || REMINDER_COLORS[0], by: r.updatedBy, at: r.updatedAt || 0
+  }));
+  overrides.forEach(o => {
+    if (!o.deleted) return;
+    const s = sourceOf(o.src);
+    items.push({
+      kind: 'org', id: o.id, title: o.title || (s && s.title) || '', date: o.date || o.orig, endDate: o.endDate,
+      block: s ? s.block : '', color: s ? colorMap[s.block] || '#7b8d93' : '#7b8d93', by: o.updatedBy, at: o.updatedAt || 0
+    });
+  });
+  return items.sort((a, b) => b.at - a.at); // последние удалённые — сверху
+}
+
+function restoreFromTrash(item) {
+  if (!canWrite()) return needSignIn('возвращать записи');
+  if (item.kind === 'reminder') {
+    persistRestore(item.id);
+  } else {
+    const o = overrides.get(item.id);
+    if (!o) return;
+    const s = sourceOf(o.src);
+    const base = generateEvents([s], parseDate(o.orig).getFullYear())
+      .find(e => e.extendedProps.orig === o.orig);
+    const baseEnd = base && base.extendedProps.origEnd > o.orig ? base.extendedProps.origEnd : '';
+    const untouched = s && o.title === s.title && o.date === o.orig && (o.endDate || '') === baseEnd &&
+                      !o.time && !o.notes && !o.done;
+    if (untouched) persistOverrideRemove(o.id);          // правок не было — просто убираем отметку
+    else persistOverride({ ...o, deleted: false });       // возвращаем вместе с правками
+  }
+  toast('Возвращено: ' + item.title, () => {
+    if (item.kind === 'reminder') persistDelete(item.id);
+    else { const o = overrides.get(item.id); persistOverride({ ...(o || {}), ...trashSnapshot.get(item.id), deleted: true }); }
+  }, 'Отменить');
+  calendar.gotoDate(item.date);
+}
+const trashSnapshot = new Map(); // данные удалённых мероприятий — для «Отменить» после возврата
+
+function renderTrash() {
+  const items = trashItems();
+  const sec = $('trash-sec');
+  sec.hidden = !items.length;
+  $('trash-count').textContent = items.length ? '· ' + items.length : '';
+  const ul = $('trash');
+  ul.innerHTML = '';
+  const shown = trashAll ? items : items.slice(0, TRASH_PAGE);
+  shown.forEach((it, i) => {
+    if (it.kind === 'org') {
+      const o = overrides.get(it.id);
+      trashSnapshot.set(it.id, { id: o.id, src: o.src, orig: o.orig, title: o.title, date: o.date, endDate: o.endDate || '', time: o.time || '', notes: o.notes || '', done: !!o.done });
+    }
+    const li = document.createElement('li');
+    li.style.setProperty('--i', Math.min(i, 12));
+    li.style.setProperty('--c', it.color);
+    li.innerHTML = '<div><div class="t"></div><div class="m"><span class="bar"></span></div></div><button type="button" class="restore">Вернуть</button>';
+    li.querySelector('.t').textContent = it.title;
+    const d = parseDate(it.date);
+    const meta = [d.getDate() + ' ' + monthShort.format(d).replace('.', '') + ' ' + d.getFullYear(), it.block];
+    if (CLOUD && it.by) meta.push('удалил(а): ' + it.by);
+    li.querySelector('.m').append(meta.join(' · '));
+    li.title = it.title;
+    const btn = li.querySelector('.restore');
+    btn.hidden = CLOUD && !user;
+    btn.onclick = () => { li.classList.add('leaving'); setTimeout(() => restoreFromTrash(it), 180); };
+    ul.append(li);
+  });
+  const more = $('trash-more');
+  more.hidden = items.length <= TRASH_PAGE;
+  more.textContent = trashAll ? 'Свернуть' : `Показать все (${items.length})`;
+}
+$('trash-more').onclick = () => { trashAll = !trashAll; renderTrash(); };
+
 function refreshAll() {
   calendar.refetchEvents();
   renderLegend();
   renderUpcoming();
+  renderTrash();
 }
 
 /* ======================= Диалоги ======================= */
@@ -1096,16 +1211,20 @@ $('rem-delete').onclick = () => {
   if (!canWrite()) { closeDialog(dlgRem); return needSignIn('удалять записи'); }
   if (editingOrg) {
     const e = editingOrg, prev = overrides.get(e.id);
-    persistOverride({ ...e.base, id: e.id, src: e.src, orig: e.orig, deleted: true });
+    // сохраняем текущий вид (с правками), чтобы из «Удалённых» вернулось то же самое
+    persistOverride({
+      id: e.id, src: e.src, orig: e.orig, deleted: true,
+      title: e.title, date: e.date, endDate: e.endDate, time: e.time, notes: e.notes, done: e.done
+    });
     closeDialog(dlgRem);
-    toast('Мероприятие удалено', () => restoreOverride(e.id, prev), 'Отменить');
+    toast('Мероприятие перенесено в «Удалённые»', () => restoreOverride(e.id, prev), 'Отменить');
     return;
   }
   const removed = reminders.find(r => r.id === editingId);
   if (!removed) return closeDialog(dlgRem);
   persistDelete(editingId);
   closeDialog(dlgRem);
-  toast('Напоминание удалено', () => persistCreate(removed), 'Отменить');
+  toast('Напоминание перенесено в «Удалённые»', () => persistRestore(removed.id), 'Отменить');
 };
 $('rem-reset').onclick = () => {
   if (!editingOrg || !canWrite()) return;
@@ -1244,6 +1363,7 @@ document.addEventListener('DOMContentLoaded', () => {
   calendar.render();
   window.calendar = calendar; // для отладки из консоли
   renderUpcoming();
+  renderTrash();
   initCloud();
 
   $('nav-prev').onclick = () => calendar.prev();
@@ -1564,7 +1684,12 @@ $('imp-go').onclick = async () => {
   $('imp-go').disabled = true;
   $('imp-go').textContent = 'Загрузка…';
   try {
-    await persistCreateMany(list);
+    // строки, которые уже лежат в «Удалённых», не создаём заново, а возвращаем с новыми данными
+    const trashed = new Map(allReminders.filter(r => r.deleted).map(r => [r.id, r]));
+    const fresh = list.filter(r => !trashed.has(r.id));
+    await Promise.all(list.filter(r => trashed.has(r.id))
+      .map(r => persistUpdate({ ...trashed.get(r.id), ...r, deleted: false })));
+    if (fresh.length) await persistCreateMany(fresh);
     closeDialog(dlgImp);
     const first = list.map(r => r.date).sort()[0];
     calendar.gotoDate(first);
@@ -1617,7 +1742,8 @@ document.addEventListener('keydown', e => {
 });
 
 window.addEventListener('storage', e => {
-  if (!CLOUD && e.key === LS.reminders) { reminders = load(LS.reminders, []); refreshAll(); }
+  if (!CLOUD && e.key === LS.reminders) { setReminders(load(LS.reminders, [])); refreshAll(); }
+  if (!CLOUD && e.key === LS.overrides) { overrides = new Map(Object.entries(load(LS.overrides, {}))); refreshAll(); }
 });
 </script>
 </body>

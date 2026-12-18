@@ -22,7 +22,8 @@ function fields(r) {
     notes: String(r.notes || '').slice(0, 2000),
     color: r.color,
     done: !!r.done,
-    notify: false
+    notify: false,
+    deleted: !!r.deleted
   };
 }
 
