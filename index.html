@@ -358,7 +358,7 @@
     }
     .colors span:hover { transform: scale(1.12); }
     .colors input:checked + span { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--ink); }
-    .actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 4px; }
+    .actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; margin-top: 4px; }
     .actions .left { margin-right: auto; }
     .author { font-size: .82rem; color: var(--muted); margin-top: -10px; }
     .field-msg { font-size: .82rem; color: var(--muted); margin-top: -8px; animation: rise .25s var(--ease); }
@@ -368,6 +368,10 @@
     dialog input:disabled { opacity: .45; cursor: not-allowed; }
     dialog.readonly input, dialog.readonly textarea { pointer-events: none; }
     dialog.readonly .owner-only { display: none !important; }
+    dialog .actions .btn { white-space: nowrap; }
+    dialog.org .rem-only, dialog:not(.org) .org-only, dialog .org-only[hidden] { display: none !important; }
+    .author .tag { display: inline-flex; align-items: center; gap: 6px; }
+    .author .tag::before { content: ''; width: 8px; height: 8px; border-radius: 2px; background: var(--c); }
 
     .meta { display: grid; grid-template-columns: auto 1fr; gap: 8px 18px; font-size: .94rem; margin: 0; }
     .meta dt { color: var(--muted); font-size: .74rem; letter-spacing: .06em; text-transform: uppercase; padding-top: 3px; }
@@ -499,33 +503,17 @@
     </div>
     <div class="field-msg" id="rem-msg" hidden></div>
     <label class="f">Заметки <textarea name="notes" maxlength="2000"></textarea></label>
-    <div class="row owner-only" style="align-items:center">
+    <div class="row owner-only rem-only" style="align-items:center">
       <div class="colors" id="color-picker"></div>
-      <label class="check" style="justify-content:flex-end"><input type="checkbox" name="notify"> Уведомить</label>
     </div>
-    <label class="check"><input type="checkbox" name="done"> Выполнено</label>
+    <label class="check owner-only"><input type="checkbox" name="done"> Выполнено</label>
     <div class="actions">
       <button type="button" class="btn danger left owner-only" id="rem-delete">Удалить</button>
+      <button type="button" class="btn owner-only org-only" id="rem-reset" title="Вернуть мероприятие к исходному виду">Сбросить</button>
       <button type="button" class="btn" id="rem-cancel">Отмена</button>
       <button type="submit" class="btn solid owner-only">Сохранить</button>
     </div>
   </form>
-</dialog>
-
-<!-- Org event details -->
-<dialog id="dlg-event">
-  <div class="body">
-    <h3 id="ev-title"></h3>
-    <dl class="meta">
-      <dt>Блок</dt><dd><span class="tag" id="ev-block"></span></dd>
-      <dt>Дата</dt><dd id="ev-date"></dd>
-      <dt>Тип</dt><dd id="ev-type"></dd>
-    </dl>
-    <div class="actions">
-      <button type="button" class="btn left" id="ev-add">Напоминание на этот день</button>
-      <button type="button" class="btn solid" id="ev-close">Закрыть</button>
-    </div>
-  </div>
 </dialog>
 
 <!-- Excel import -->
@@ -587,33 +575,38 @@ const TYPE_LABELS = {
 const $ = id => document.getElementById(id);
 
 /* ======================= Хранилище ======================= */
-const LS = { reminders: 'cal.reminders.v1', prefs: 'cal.prefs.v1', notified: 'cal.notified.v1' };
+const LS = { reminders: 'cal.reminders.v1', prefs: 'cal.prefs.v1', overrides: 'cal.overrides.v1' };
 function load(key, fallback) {
   try { const v = JSON.parse(localStorage.getItem(key)); return v ?? fallback; }
   catch { return fallback; }
 }
 function save(key, value) { localStorage.setItem(key, JSON.stringify(value)); }
+localStorage.removeItem('cal.notified.v1'); // уведомления убраны
 
 let reminders = load(LS.reminders, []);
 const prefs = Object.assign({ theme: null, hidden: [], view: 'dayGridMonth' }, load(LS.prefs, {}));
-const notified = new Set(load(LS.notified, []));
+// Изменения встроенных мероприятий: id = «<номер мероприятия>_<исходная дата>»
+let overrides = new Map(Object.entries(load(LS.overrides, {})));
+const ovId = (src, orig) => `${src}_${orig}`;
 
 function saveReminders() { if (!CLOUD) save(LS.reminders, reminders); }
+function saveOverrides() { if (!CLOUD) save(LS.overrides, Object.fromEntries(overrides)); }
 function savePrefs() { save(LS.prefs, prefs); }
 const newId = () => crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(36).slice(2);
 
 /* ======================= Синхронизация ======================= */
-// Если в firebase-config.js задана конфигурация, напоминания общие: видны всем,
-// добавлять могут вошедшие через Google, изменять и удалять — только автор.
+// Если в firebase-config.js задана конфигурация, календарь общий: видят все,
+// а добавлять, изменять и удалять любые записи могут все, кто вошёл через Google.
 const CLOUD = !!FIREBASE_CONFIG;
 let cloud = null;
 let user = null;
 let localPending = [];
-if (CLOUD) { localPending = reminders; reminders = []; }
+if (CLOUD) { localPending = reminders; reminders = []; overrides = new Map(); }
 
 const isMine = r => !CLOUD || (!!user && r.ownerUid === user.uid);
-const canEdit = r => isMine(r);
-const canCreate = () => !CLOUD || (!!cloud && !!user);
+const canWrite = () => !CLOUD || (!!cloud && !!user);
+const canEdit = () => canWrite();
+const canCreate = canWrite;
 
 function cloudError(err) {
   console.error(err);
@@ -629,7 +622,7 @@ function persistCreateMany(list) {
   return Promise.resolve();
 }
 function persistUpdate(r) {
-  if (CLOUD) return cloud.update(r).catch(cloudError);
+  if (CLOUD) return cloud.update(r, user).catch(cloudError);
   const i = reminders.findIndex(x => x.id === r.id);
   if (i >= 0) reminders[i] = r;
   saveReminders(); refreshAll();
@@ -638,6 +631,16 @@ function persistDelete(id) {
   if (CLOUD) return cloud.remove(id).catch(cloudError);
   reminders = reminders.filter(r => r.id !== id);
   saveReminders(); refreshAll();
+}
+function persistOverride(o) {
+  if (CLOUD) return cloud.setOverride(o, user).catch(cloudError);
+  overrides.set(o.id, { ...o, updatedAt: Date.now() });
+  saveOverrides(); refreshAll();
+}
+function persistOverrideRemove(id) {
+  if (CLOUD) return cloud.removeOverride(id).catch(cloudError);
+  overrides.delete(id);
+  saveOverrides(); refreshAll();
 }
 
 const STATUS = { connecting: 'Подключение…', synced: 'Синхронизировано', saving: 'Сохранение…', offline: 'Офлайн', error: 'Нет связи' };
@@ -681,6 +684,7 @@ async function initCloud() {
     const { connectCloud } = await import('./cloud.js');
     cloud = connectCloud(FIREBASE_CONFIG, {
       onReminders: list => { reminders = list; refreshAll(); },
+      onOverrides: list => { overrides = new Map(list.map(o => [o.id, o])); refreshAll(); },
       onUser: u => { user = u; renderAuth(); refreshAll(); offerMigration(); },
       onStatus: setStatus
     });
@@ -691,10 +695,13 @@ async function initCloud() {
   }
 }
 
+function needSignIn(what) {
+  if (!cloud) return toast('Подключение к серверу…');
+  toast(`Войдите через Google, чтобы ${what}`, signIn, 'Войти');
+}
 function newReminder(defaults) {
   if (canCreate()) return openReminder(null, defaults);
-  if (!cloud) return toast('Подключение к серверу…');
-  toast('Войдите через Google, чтобы добавлять напоминания', signIn, 'Войти');
+  needSignIn('добавлять напоминания');
 }
 
 /* ======================= Даты ======================= */
@@ -719,7 +726,10 @@ function generateEvents(data, year) {
     seen.add(key);
     events.push({
       id: `org-${key}`, title: item.title, start, end, allDay: true,
-      extendedProps: { kind: 'org', block: item.block, sourceId: item.id, type: item.type, color: colorMap[item.block] || '#7b8d93' }
+      extendedProps: {
+        kind: 'org', block: item.block, sourceId: item.id, type: item.type, color: colorMap[item.block] || '#7b8d93',
+        orig: start, origEnd: end ? addDays(end, -1) : ''
+      }
     });
   };
   data.forEach(item => {
@@ -769,25 +779,47 @@ let query = '';
 const matchesQuery = title => !query || title.toLowerCase().includes(query);
 const isHidden = block => prefs.hidden.includes(block);
 
-function orgSource(info, success) {
-  const out = [];
-  for (let y = info.start.getFullYear(); y <= info.end.getFullYear(); y++) {
-    orgEventsForYear(y).forEach(e => {
-      if (!isHidden(e.extendedProps.block) && matchesQuery(e.title)) out.push(e);
-    });
-  }
-  success(out);
+// Встроенное мероприятие в виде записи (с учётом изменений) — для диалога и перетаскивания.
+function orgEntry(p) {
+  const id = ovId(p.sourceId, p.orig);
+  const o = overrides.get(id);
+  const base = { title: eventsData.find(x => x.id === p.sourceId)?.title || '', date: p.orig, endDate: p.origEnd > p.orig ? p.origEnd : '', time: '', notes: '', done: false };
+  return {
+    kind: 'org', id, src: p.sourceId, orig: p.orig, block: p.block, type: p.type, color: p.color, base,
+    overridden: !!o && !o.deleted, updatedBy: o && o.updatedBy,
+    ...base, ...(o && !o.deleted ? { title: o.title, date: o.date, endDate: o.endDate || '', time: o.time || '', notes: o.notes || '', done: !!o.done } : {})
+  };
 }
 
-function reminderToEvent(r) {
-  const ev = {
-    id: `rem-${r.id}`, title: r.title, editable: canEdit(r),
-    classNames: ['reminder', r.done ? 'is-done' : ''],
-    extendedProps: { kind: 'reminder', block: MY_BLOCK, reminderId: r.id, color: r.color || REMINDER_COLORS[0] }
-  };
+// Встроенные мероприятия за нужные годы с учётом изменений и удалений.
+// Берём год до и после: изменённое мероприятие могли перенести через границу года.
+function orgEventsApplied(y0, y1) {
+  const out = new Map();
+  for (let y = y0; y <= y1; y++) {
+    orgEventsForYear(y).forEach(e => {
+      if (out.has(e.id)) return;
+      const p = e.extendedProps;
+      const o = overrides.get(ovId(p.sourceId, p.orig));
+      if (o && o.deleted) return;
+      if (!o) { out.set(e.id, { ...e, editable: canWrite() }); return; }
+      const ev = { id: e.id, title: o.title, editable: canWrite(), classNames: o.done ? ['is-done'] : [], extendedProps: { ...p, overridden: true } };
+      setTiming(ev, o);
+      out.set(e.id, ev);
+    });
+  }
+  return [...out.values()];
+}
+
+function orgSource(info, success) {
+  success(orgEventsApplied(info.start.getFullYear() - 1, info.end.getFullYear() + 1)
+    .filter(e => !isHidden(e.extendedProps.block) && matchesQuery(e.title)));
+}
+
+// Дата, период или время записи → поля события FullCalendar.
+function setTiming(ev, r) {
   if (r.time && !r.endDate) {
     ev.start = `${r.date}T${r.time}`;
-    // Длительность 1 час, но не позже 23:59 того же дня — иначе поздние напоминания
+    // Длительность 1 час, но не позже 23:59 того же дня — иначе поздние записи
     // (например 23:06) «перетекают» на следующий день.
     const [h, m] = r.time.split(':').map(Number);
     const endMin = Math.min(h * 60 + m + 60, 23 * 60 + 59);
@@ -796,9 +828,18 @@ function reminderToEvent(r) {
     ev.durationEditable = false;
   } else {
     ev.start = r.date;
+    ev.end = r.endDate && r.endDate > r.date ? addDays(r.endDate, 1) : undefined;
     ev.allDay = true;
-    if (r.endDate && r.endDate > r.date) ev.end = addDays(r.endDate, 1);
   }
+}
+
+function reminderToEvent(r) {
+  const ev = {
+    id: `rem-${r.id}`, title: r.title, editable: canWrite(),
+    classNames: ['reminder', r.done ? 'is-done' : ''],
+    extendedProps: { kind: 'reminder', block: MY_BLOCK, reminderId: r.id, color: r.color || REMINDER_COLORS[0] }
+  };
+  setTiming(ev, r);
   return ev;
 }
 function reminderSource(info, success) {
@@ -826,7 +867,10 @@ function renderLegend() {
   el.innerHTML = '';
   const year = calendar ? calendar.getDate().getFullYear() : new Date().getFullYear();
   const counts = {};
-  orgEventsForYear(year).forEach(e => counts[e.extendedProps.block] = (counts[e.extendedProps.block] || 0) + 1);
+  const y0 = `${year}-01-01`, y1 = `${year}-12-31`;
+  orgEventsApplied(year - 1, year + 1)
+    .filter(e => String(e.start).slice(0, 10) >= y0 && String(e.start).slice(0, 10) <= y1)
+    .forEach(e => counts[e.extendedProps.block] = (counts[e.extendedProps.block] || 0) + 1);
   counts[MY_BLOCK] = reminders.length;
 
   [...Object.keys(colorMap), MY_BLOCK].forEach(block => {
@@ -909,7 +953,12 @@ const form = $('form-reminder');
 let editingId = null;
 fillColors($('color-picker'), 'color');
 
+let editingOrg = null; // запись встроенного мероприятия, которое сейчас открыто
+
+// r — напоминание или встроенное мероприятие (orgEntry), null — новое напоминание.
 function openReminder(r, defaults = {}) {
+  const org = !!r && r.kind === 'org';
+  editingOrg = org ? r : null;
   editingId = r ? r.id : null;
   form.reset();
   const v = r || Object.assign({ title: '', date: fmt(new Date()), color: REMINDER_COLORS[0] }, defaults);
@@ -918,18 +967,36 @@ function openReminder(r, defaults = {}) {
   form.endDate.value = v.endDate || '';
   form.time.value = v.time || '';
   form.notes.value = v.notes || '';
-  form.notify.checked = !!v.notify;
   form.done.checked = !!v.done;
   const radio = form.querySelector(`input[name=color][value="${v.color}"]`) || form.querySelector('input[name=color]');
   radio.checked = true;
-  const readonly = !!r && !canEdit(r);
+  const readonly = !!r && !canWrite();
   dlgRem.classList.toggle('readonly', readonly);
-  $('rem-heading').textContent = readonly ? 'Напоминание' : r ? 'Напоминание' : 'Новое напоминание';
+  dlgRem.classList.toggle('org', org);
+  $('rem-heading').textContent = org ? 'Мероприятие' : r ? 'Напоминание' : 'Новое напоминание';
   $('rem-delete').style.display = r ? '' : 'none';
+  $('rem-reset').hidden = !(org && r.overridden);
   $('rem-cancel').textContent = readonly ? 'Закрыть' : 'Отмена';
-  const author = $('rem-author');
-  author.hidden = !(CLOUD && r && r.ownerName);
-  if (!author.hidden) author.textContent = 'Автор: ' + r.ownerName + (isMine(r) ? ' (вы)' : '');
+
+  const meta = $('rem-author');
+  meta.textContent = '';
+  const parts = [];
+  if (org) {
+    const tag = document.createElement('span');
+    tag.className = 'tag';
+    tag.style.setProperty('--c', r.color);
+    tag.textContent = r.block;
+    meta.append(tag);
+    parts.push(TYPE_LABELS[r.type] || r.type);
+    if (r.overridden) parts.push('изменено' + (CLOUD && r.updatedBy ? ': ' + r.updatedBy : ''));
+  } else if (r && CLOUD && r.ownerName) {
+    parts.push('Автор: ' + r.ownerName + (isMine(r) ? ' (вы)' : ''));
+    if (r.updatedBy && r.updatedBy !== r.ownerName) parts.push('изменил(а): ' + r.updatedBy);
+  }
+  if (readonly) parts.push('войдите, чтобы изменить');
+  if (parts.length) meta.append((org ? ' · ' : '') + parts.join(' · '));
+  meta.hidden = !meta.textContent;
+
   syncDateFields();
   dlgRem.showModal();
   if (!readonly) form.title.focus();
@@ -986,56 +1053,67 @@ form.addEventListener('submit', e => {
     endDate,
     time: endDate ? '' : form.time.value,
     notes: form.notes.value.trim(),
-    notify: form.notify.checked,
     done: form.done.checked,
     color: form.querySelector('input[name=color]:checked').value
   };
   if (!data.title || !data.date) return;
-  if (data.notify && data.time && 'Notification' in window && Notification.permission === 'default') Notification.requestPermission();
+  if (!canWrite()) { closeDialog(dlgRem); return needSignIn('изменять записи'); }
 
-  if (editingId) {
+  if (editingOrg) {
+    saveOrg(editingOrg, data);
+    toast('Мероприятие обновлено');
+  } else if (editingId) {
     const r = reminders.find(x => x.id === editingId);
-    if (!r || !canEdit(r)) return closeDialog(dlgRem);
-    if (r.date !== data.date || r.time !== data.time) notified.delete(r.id);
+    if (!r) return closeDialog(dlgRem);
     persistUpdate({ ...r, ...data, updatedAt: Date.now() });
     toast('Напоминание обновлено');
   } else {
-    if (!canCreate()) return closeDialog(dlgRem);
-    persistCreate({ id: newId(), ...data, createdAt: Date.now() });
+    persistCreate({ id: newId(), ...data, notify: false, createdAt: Date.now() });
     toast('Напоминание сохранено');
   }
   closeDialog(dlgRem);
 });
 
+// Сохранить изменения встроенного мероприятия. Если всё совпало с исходным — изменение убираем.
+function saveOrg(entry, data) {
+  const b = entry.base;
+  const same = data.title === b.title && data.date === b.date && data.endDate === b.endDate &&
+               data.time === b.time && data.notes === b.notes && data.done === b.done;
+  if (same) return overrides.has(entry.id) ? persistOverrideRemove(entry.id) : undefined;
+  persistOverride({
+    id: entry.id, src: entry.src, orig: entry.orig, deleted: false,
+    title: data.title, date: data.date, endDate: data.endDate, time: data.time, notes: data.notes, done: data.done
+  });
+}
+// Вернуть встроенное мероприятие к состоянию «как было»; prev — для кнопки «Отменить».
+function restoreOverride(id, prev) {
+  if (prev) persistOverride(prev); else persistOverrideRemove(id);
+}
+
 $('rem-cancel').onclick = () => closeDialog(dlgRem);
 $('rem-delete').onclick = () => {
-  if (!editingId || !confirm('Удалить это напоминание?')) return;
+  if (!editingId) return;
+  if (!canWrite()) { closeDialog(dlgRem); return needSignIn('удалять записи'); }
+  if (editingOrg) {
+    const e = editingOrg, prev = overrides.get(e.id);
+    persistOverride({ ...e.base, id: e.id, src: e.src, orig: e.orig, deleted: true });
+    closeDialog(dlgRem);
+    toast('Мероприятие удалено', () => restoreOverride(e.id, prev), 'Отменить');
+    return;
+  }
   const removed = reminders.find(r => r.id === editingId);
-  if (!removed || !canEdit(removed)) return closeDialog(dlgRem);
+  if (!removed) return closeDialog(dlgRem);
   persistDelete(editingId);
   closeDialog(dlgRem);
   toast('Напоминание удалено', () => persistCreate(removed), 'Отменить');
 };
-
-const dlgEv = $('dlg-event');
-let evDate = null;
-function openOrgEvent(event) {
-  const p = event.extendedProps;
-  $('ev-title').textContent = event.title;
-  $('ev-block').textContent = p.block;
-  $('ev-block').style.setProperty('--c', p.color);
-  let dateText = humanDate(event.startStr);
-  if (event.end) {
-    const last = addDays(fmt(event.end), -1);
-    if (last !== event.startStr) dateText += ' — ' + humanDate(last);
-  }
-  $('ev-date').textContent = dateText;
-  $('ev-type').textContent = TYPE_LABELS[p.type] || p.type;
-  evDate = event.startStr;
-  dlgEv.showModal();
-}
-$('ev-close').onclick = () => closeDialog(dlgEv);
-$('ev-add').onclick = () => { dlgEv.close(); newReminder({ date: evDate }); };
+$('rem-reset').onclick = () => {
+  if (!editingOrg || !canWrite()) return;
+  const e = editingOrg, prev = overrides.get(e.id);
+  persistOverrideRemove(e.id);
+  closeDialog(dlgRem);
+  toast('Мероприятие возвращено к исходному', () => restoreOverride(e.id, prev), 'Отменить');
+};
 
 /* ======================= Календарь ======================= */
 let calendar;
@@ -1126,7 +1204,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const r = reminders.find(x => x.id === info.event.extendedProps.reminderId);
         if (r) openReminder(r);
       } else {
-        openOrgEvent(info.event);
+        openReminder(orgEntry(info.event.extendedProps));
       }
     },
     eventDidMount: info => {
@@ -1146,6 +1224,9 @@ document.addEventListener('DOMContentLoaded', () => {
         const r = reminders.find(x => x.id === p.reminderId);
         if (r && CLOUD && r.ownerName) tip += ' · ' + r.ownerName;
         if (r && r.notes) tip += '\n' + r.notes;
+      } else if (p.overridden) {
+        const o = overrides.get(ovId(p.sourceId, p.orig));
+        if (o && o.notes) tip += '\n' + o.notes;
       }
       info.el.title = tip;
     },
@@ -1164,8 +1245,6 @@ document.addEventListener('DOMContentLoaded', () => {
   window.calendar = calendar; // для отладки из консоли
   renderUpcoming();
   initCloud();
-  checkNotifications();
-  setInterval(checkNotifications, 30000);
 
   $('nav-prev').onclick = () => calendar.prev();
   $('nav-next').onclick = () => calendar.next();
@@ -1175,24 +1254,28 @@ document.addEventListener('DOMContentLoaded', () => {
   document.fonts && document.fonts.ready.then(() => updateSeg(calendar.view.type));
 });
 
+// Перетаскивание и растягивание — для напоминаний и встроенных мероприятий.
 function syncReminderFromEvent(info) {
-  const orig = reminders.find(x => x.id === info.event.extendedProps.reminderId);
-  if (!orig || !canEdit(orig)) return info.revert();
-  const r = { ...orig };
-  const ev = info.event;
-  r.date = fmt(ev.start);
+  if (!canWrite()) { info.revert(); return needSignIn('изменять записи'); }
+  const ev = info.event, p = ev.extendedProps;
+  const timing = { date: fmt(ev.start) };
   if (ev.allDay) {
-    r.time = '';
-    const last = ev.end ? addDays(fmt(ev.end), -1) : r.date;
-    r.endDate = last > r.date ? last : '';
+    const last = ev.end ? addDays(fmt(ev.end), -1) : timing.date;
+    timing.time = '';
+    timing.endDate = last > timing.date ? last : '';
   } else {
-    r.time = hhmm(ev.start);
-    r.endDate = '';
+    timing.time = hhmm(ev.start);
+    timing.endDate = '';
   }
-  notified.delete(r.id);
-  r.updatedAt = Date.now();
-  persistUpdate(r);
-  toast('Перенесено на ' + humanDate(r.date) + (r.time ? ', ' + r.time : ''));
+  if (p.kind === 'org') {
+    const e = orgEntry(p);
+    saveOrg(e, { title: e.title, notes: e.notes, done: e.done, ...timing });
+  } else {
+    const orig = reminders.find(x => x.id === p.reminderId);
+    if (!orig) return info.revert();
+    persistUpdate({ ...orig, ...timing, updatedAt: Date.now() });
+  }
+  toast('Перенесено на ' + humanDate(timing.date) + (timing.time ? ', ' + timing.time : ''));
 }
 
 /* ======================= Поиск ======================= */
@@ -1205,27 +1288,6 @@ $('search').addEventListener('input', e => {
     calendar.refetchEvents();
   }, 180);
 });
-
-/* ======================= Уведомления (пока вкладка открыта) ======================= */
-function checkNotifications() {
-  const now = new Date();
-  const today = fmt(now);
-  const nowTime = hhmm(now);
-  let changed = false;
-  reminders.forEach(r => {
-    if (!r.notify || r.done || !r.time || notified.has(r.id) || !isMine(r)) return;
-    if (r.date < today || (r.date === today && r.time <= nowTime)) {
-      notified.add(r.id); changed = true;
-      if ((now - new Date(`${r.date}T${r.time}`)) > 86400000) return;
-      if ('Notification' in window && Notification.permission === 'granted') {
-        new Notification(r.title, { body: r.notes || `${humanDate(r.date)}, ${r.time}` });
-      } else {
-        toast('Напоминание: ' + r.title);
-      }
-    }
-  });
-  if (changed) save(LS.notified, [...notified]);
-}
 
 /* ======================= Импорт из Excel ======================= */
 const XLSX_URL = 'https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js';
