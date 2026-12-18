@@ -716,7 +716,8 @@ async function initCloud() {
   if (!CLOUD) return;
   setStatus('connecting');
   try {
-    const { connectCloud } = await import('./cloud.js');
+    // версия в адресе — чтобы браузер не взял из кэша старый cloud.js к новой странице
+    const { connectCloud } = await import('./cloud.js?v=4');
     cloud = connectCloud(FIREBASE_CONFIG, {
       onReminders: list => { setReminders(list); refreshAll(); },
       onOverrides: list => { overrides = new Map(list.map(o => [o.id, o])); refreshAll(); },
