@@ -270,7 +270,7 @@
 
     /* time grid */
     .fc .fc-timegrid-slot { height: 2.4em; border-color: var(--line-2); }
-    @media (min-width: 961px) { .fc .fc-timegrid-slot { height: 1.6em; } }
+    @media (min-width: 961px) { .fc .fc-timegrid-slot { height: 1.15em; } }
     .fc .fc-timegrid-slot-label-cushion, .fc .fc-timegrid-axis-cushion { font-size: .72rem; color: var(--muted); font-variant-numeric: tabular-nums; }
     .fc .fc-timegrid-col.fc-day-today { background: color-mix(in srgb, var(--accent) 5%, transparent); }
     .fc .fc-timegrid-event { border-radius: 3px 6px 6px 3px; margin: 0 2px; }
@@ -405,6 +405,75 @@
     .toast.show { opacity: 1; transform: translate(-50%, 0); }
     .toast button { background: none; border: 0; color: var(--accent); font-weight: 600; padding: 0; }
     [data-theme="dark"] .toast button { color: #b3392a; }
+
+    /* ---------- «Нужно войти» ---------- */
+    .st-backdrop {
+      position: fixed; inset: 0; z-index: 90;
+      background: color-mix(in srgb, var(--ink) 18%, transparent);
+      backdrop-filter: blur(2px);
+      animation: fadeIn .3s var(--ease);
+    }
+    .st-backdrop[hidden], .signin-tip[hidden] { display: none; }
+    .st-backdrop.out { opacity: 0; transition: opacity .45s var(--ease); }
+    .signin-tip {
+      position: fixed; z-index: 91; inset: 0; margin: auto;
+      width: min(380px, calc(100vw - 32px)); height: fit-content;
+      background: var(--surface); color: var(--ink);
+      border: 1px solid var(--line); border-radius: 18px;
+      box-shadow: 0 24px 60px -18px rgba(20, 16, 10, .35), 0 2px 6px rgba(20, 16, 10, .06);
+      overflow: hidden; transform-origin: center;
+      animation: stIn .5s cubic-bezier(.2, 1.3, .3, 1) both;
+    }
+    @keyframes stIn {
+      from { opacity: 0; transform: translateY(18px) scale(.88); }
+      to   { opacity: 1; transform: none; }
+    }
+    .st-body { padding: 26px 26px 22px; text-align: center; }
+    .st-icon {
+      width: 52px; height: 52px; margin: 0 auto 14px; border-radius: 50%;
+      display: grid; place-items: center; color: var(--accent);
+      background: color-mix(in srgb, var(--accent) 12%, var(--surface));
+      animation: stIcon .7s .15s var(--ease) both;
+    }
+    @keyframes stIcon {
+      0% { transform: scale(.4) rotate(-20deg); opacity: 0; }
+      60% { transform: scale(1.08) rotate(6deg); opacity: 1; }
+      100% { transform: none; }
+    }
+    .signin-tip h4 { font-family: var(--serif); font-style: italic; font-weight: 500; font-size: 1.45rem; margin: 0 0 8px; }
+    .signin-tip p { margin: 0 0 20px; color: var(--ink-2); font-size: .93rem; line-height: 1.5; }
+    .st-actions { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
+    .st-actions .btn { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
+    .st-actions .btn.solid svg { background: #fff; border-radius: 50%; padding: 2px; width: 19px; height: 19px; }
+    .st-timer { height: 3px; background: var(--line-2); }
+    .st-timer span {
+      display: block; height: 100%; background: var(--accent); transform-origin: left;
+      animation: stTimer var(--st-wait, 3.2s) linear forwards;
+    }
+    .signin-tip:hover .st-timer span { animation-play-state: paused; }
+    @keyframes stTimer { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+
+    /* кнопка входа «принимает» улетевшее окно */
+    #btn-auth { position: relative; }
+    #btn-auth.beckon { animation: beckon 1.1s var(--ease); color: var(--accent); border-color: var(--accent); }
+    #btn-auth.beckon::after {
+      content: ''; position: absolute; inset: -6px -10px; border-radius: 999px;
+      border: 2px solid var(--accent); pointer-events: none;
+      animation: beckonRing 1.1s var(--ease) 2 both;
+    }
+    @keyframes beckon {
+      0% { transform: scale(1); }
+      25% { transform: scale(1.16); }
+      45% { transform: scale(.96); }
+      65% { transform: scale(1.06); }
+      100% { transform: scale(1); }
+    }
+    @keyframes beckonRing {
+      from { opacity: .9; transform: scale(.85); }
+      to   { opacity: 0; transform: scale(1.35); }
+    }
+    dialog:not(.readonly) .readonly-only { display: none; }
+    dialog.readonly .f, dialog.readonly input[name=title] { cursor: pointer; }
 
     /* Компьютер: страница ровно в один экран, календарь растягивается на всё свободное место */
     @media (min-width: 961px) {
@@ -584,6 +653,26 @@
 
 <div id="toast" class="toast" role="status"></div>
 
+<!-- «Нужно войти»: появляется по центру, потом улетает в кнопку входа -->
+<div id="st-backdrop" class="st-backdrop" hidden></div>
+<div id="signin-tip" class="signin-tip" role="alertdialog" aria-labelledby="st-title" aria-describedby="st-text" hidden>
+  <div class="st-body">
+    <div class="st-icon" aria-hidden="true">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="4.5" y="10.5" width="15" height="10" rx="2.5"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/><circle cx="12" cy="15.5" r="1.2" fill="currentColor"/></svg>
+    </div>
+    <h4 id="st-title">Нужно войти</h4>
+    <p id="st-text"></p>
+    <div class="st-actions">
+      <button type="button" class="btn" id="st-later">Понятно</button>
+      <button type="button" class="btn solid" id="st-signin">
+        <svg width="15" height="15" viewBox="0 0 24 24" aria-hidden="true"><path fill="#4285F4" d="M23 12.3c0-.8-.1-1.6-.2-2.3H12v4.5h6.2a5.3 5.3 0 0 1-2.3 3.5v2.9h3.7c2.2-2 3.4-5 3.4-8.6z"/><path fill="#34A853" d="M12 23.5c3.1 0 5.7-1 7.6-2.8l-3.7-2.9c-1 .7-2.3 1.1-3.9 1.1-3 0-5.5-2-6.4-4.7H1.8v3A11.5 11.5 0 0 0 12 23.5z"/><path fill="#FBBC05" d="M5.6 14.2a6.9 6.9 0 0 1 0-4.4v-3H1.8a11.5 11.5 0 0 0 0 10.4z"/><path fill="#EA4335" d="M12 5c1.7 0 3.2.6 4.4 1.7l3.3-3.3A11.5 11.5 0 0 0 1.8 6.8l3.8 3C6.5 7 9 5 12 5z"/></svg>
+        Войти через Google
+      </button>
+    </div>
+  </div>
+  <div class="st-timer"><span></span></div>
+</div>
+
 <script type="module">
 import { FIREBASE_CONFIG } from './firebase-config.js';
 
@@ -743,10 +832,86 @@ async function initCloud() {
   }
 }
 
+/* «Нужно войти»: окно появляется по центру, ждёт ~3 с (пауза при наведении),
+   затем сжимаясь улетает в кнопку «Войти через Google», и та «принимает» его. */
+const tip = $('signin-tip'), tipBack = $('st-backdrop');
+let tipTimer = null, tipFlying = false;
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+
 function needSignIn(what) {
   if (!cloud) return toast('Подключение к серверу…');
-  toast(`Войдите через Google, чтобы ${what}`, signIn, 'Войти');
+  clearTimeout(tipTimer);
+  tip.getAnimations().forEach(a => a.cancel());
+  tipFlying = false;
+  $('st-text').textContent = `Чтобы ${what}, войдите через Google. Смотреть календарь можно и без входа.`;
+  // перезапуск CSS-анимаций появления и полоски-таймера
+  tip.hidden = tipBack.hidden = false;
+  tipBack.classList.remove('out');
+  for (const el of [tip, tip.querySelector('.st-icon'), tip.querySelector('.st-timer span')]) {
+    el.style.animation = 'none'; void el.offsetWidth; el.style.animation = '';
+  }
+  tip.querySelector('.st-timer span').onanimationend = () => flyTipToButton();
+  $('st-signin').focus({ preventScroll: true });
 }
+
+function flyTipToButton() {
+  if (tip.hidden || tipFlying) return;
+  tipFlying = true;
+  const btn = $('btn-auth');
+  const done = () => {
+    tip.hidden = tipBack.hidden = true;
+    tipFlying = false;
+    if (!btn.hidden && btn.offsetParent) {
+      btn.classList.remove('beckon'); void btn.offsetWidth; btn.classList.add('beckon');
+      btn.addEventListener('animationend', e => { if (e.target === btn) btn.classList.remove('beckon'); }, { once: true });
+    }
+  };
+  tipBack.classList.add('out');
+  // на телефоне страница могла быть прокручена — сначала возвращаемся к кнопке
+  const from = tip.getBoundingClientRect(), r = btn.getBoundingClientRect();
+  // целимся туда, где кнопка окажется после прокрутки
+  const shift = r.top < 0 ? scrollY : 0;
+  const to = { left: r.left, top: r.top + shift, width: r.width, height: r.height };
+  if (shift) window.scrollTo({ top: 0, behavior: reducedMotion.matches ? 'auto' : 'smooth' });
+  if (reducedMotion.matches || btn.hidden || !to.width) {
+    tip.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 250, fill: 'forwards' }).onfinish = done;
+    return;
+  }
+  const dx = (to.left + to.width / 2) - (from.left + from.width / 2);
+  const dy = (to.top + to.height / 2) - (from.top + from.height / 2);
+  const sx = to.width / from.width, sy = to.height / from.height;
+  tip.style.animation = 'none';
+  // лёгкий «вдох» → полёт по дуге с уменьшением → растворяется в кнопке
+  tip.animate([
+    { offset: 0,   transform: 'none', opacity: 1, borderRadius: '18px' },
+    { offset: .14, transform: 'scale(1.03)', opacity: 1, borderRadius: '18px' },
+    { offset: .55, transform: `translate(${dx * .55}px, ${dy * .38}px) scale(${Math.max(sx, .45)}, ${Math.max(sy, .3)})`, opacity: .95, borderRadius: '40px' },
+    { offset: .85, transform: `translate(${dx}px, ${dy}px) scale(${sx}, ${sy})`, opacity: .7, borderRadius: '999px' },
+    { offset: 1,   transform: `translate(${dx}px, ${dy}px) scale(${sx * .6}, ${sy * .6})`, opacity: 0, borderRadius: '999px' }
+  ], { duration: 820, easing: 'cubic-bezier(.55, 0, .25, 1)', fill: 'forwards' }).onfinish = done;
+  // содержимое гаснет раньше, чем окно долетит
+  tip.querySelector('.st-body').animate([{ opacity: 1 }, { opacity: 0 }], { duration: 300, delay: 120, fill: 'forwards' })
+    .onfinish = function () { setTimeout(() => this.cancel(), 800); };
+}
+
+$('st-later').onclick = flyTipToButton;
+tipBack.onclick = flyTipToButton;
+$('st-signin').onclick = () => {
+  signIn(); // вызов прямо из клика — иначе браузер заблокирует окно Google
+  tip.getAnimations().forEach(a => a.cancel());
+  tip.hidden = tipBack.hidden = true;
+};
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !tip.hidden) { e.preventDefault(); flyTipToButton(); } });
+
+// В режиме просмотра (без входа) попытка изменить поле в открытой записи — тоже подсказка.
+$('dlg-reminder').addEventListener('click', e => {
+  const d = e.currentTarget;
+  if (!d.classList.contains('readonly')) return;
+  if (e.target.closest('input, textarea, label, .colors') && !e.target.closest('button')) {
+    closeDialog(d);
+    setTimeout(() => needSignIn('изменять записи'), 160);
+  }
+});
 function newReminder(defaults) {
   if (canCreate()) return openReminder(null, defaults);
   needSignIn('добавлять напоминания');
@@ -849,8 +1014,8 @@ function orgEventsApplied(y0, y1) {
       const p = e.extendedProps;
       const o = overrides.get(ovId(p.sourceId, p.orig));
       if (o && o.deleted) return;
-      if (!o) { out.set(e.id, { ...e, editable: canWrite() }); return; }
-      const ev = { id: e.id, title: o.title, editable: canWrite(), classNames: o.done ? ['is-done'] : [], extendedProps: { ...p, overridden: true } };
+      if (!o) { out.set(e.id, { ...e, editable: true }); return; }
+      const ev = { id: e.id, title: o.title, editable: true, classNames: o.done ? ['is-done'] : [], extendedProps: { ...p, overridden: true } };
       setTiming(ev, o);
       out.set(e.id, ev);
     });
@@ -883,7 +1048,7 @@ function setTiming(ev, r) {
 
 function reminderToEvent(r) {
   const ev = {
-    id: `rem-${r.id}`, title: r.title, editable: canWrite(),
+    id: `rem-${r.id}`, title: r.title, editable: true,
     classNames: ['reminder', r.done ? 'is-done' : ''],
     extendedProps: { kind: 'reminder', block: MY_BLOCK, reminderId: r.id, color: r.color || REMINDER_COLORS[0] }
   };
@@ -1244,7 +1409,17 @@ function sizeYear() {
   }
   box.scrollTop = 0;
 }
-new ResizeObserver(() => sizeYear()).observe(document.getElementById('calendar'));
+// Место под календарь меняется не только при смене размера окна (например, шапка стала выше,
+// когда появилась кнопка входа) — тогда календарь пересчитывает высоту сам.
+let lastCalH = 0, sizeRaf = 0;
+new ResizeObserver(() => {
+  cancelAnimationFrame(sizeRaf);
+  sizeRaf = requestAnimationFrame(() => {
+    const h = document.getElementById('calendar').clientHeight;
+    if (calendar && fitScreen() && h !== lastCalH) { lastCalH = h; calendar.updateSize(); }
+    sizeYear();
+  });
+}).observe(document.getElementById('calendar'));
 
 // Часы недели: 08–20, но так, чтобы все напоминания со временем на этой неделе были видны.
 function fitWeekHours(events) {
@@ -1260,6 +1435,8 @@ function fitWeekHours(events) {
   const min = pad(lo) + ':00:00', max = (hi === 24 ? '24' : pad(hi)) + ':00:00';
   if (calendar.getOption('slotMinTime') !== min) calendar.setOption('slotMinTime', min);
   if (calendar.getOption('slotMaxTime') !== max) calendar.setOption('slotMaxTime', max);
+  // строка «весь день» могла стать выше — часы заново делят оставшееся место
+  if (fitScreen()) requestAnimationFrame(() => calendar.updateSize());
 }
 
 document.addEventListener('DOMContentLoaded', () => {
@@ -1635,7 +1812,7 @@ function renderImport() {
 
 async function handleFile(file) {
   if (!file) return;
-  if (!canCreate()) return toast('Войдите через Google, чтобы импортировать', signIn, 'Войти');
+  if (!canCreate()) return needSignIn('импортировать файлы');
   try {
     XL = await loadXLSX();
     const buf = await file.arrayBuffer();
