@@ -206,6 +206,12 @@
     .meta dt { color: var(--muted); }
     .meta dd { margin: 0; }
 
+    .sync { font-size: .8rem; color: var(--muted); white-space: nowrap; }
+    .sync.error { color: #e03131; }
+    .author { font-size: .85rem; color: var(--muted); margin-top: -6px; }
+    dialog.readonly input, dialog.readonly textarea { pointer-events: none; opacity: .85; }
+    dialog.readonly .colors, dialog.readonly .owner-only { display: none !important; }
+
     .toast {
       position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%);
       background: #1a2b3c; color: #fff; padding: 10px 18px; border-radius: 8px;
@@ -236,6 +242,8 @@
   <h1>📅 Календарь массовых мероприятий</h1>
   <input id="search" class="search" type="search" placeholder="Поиск мероприятий и напоминаний…">
   <button id="btn-new" class="primary" title="Клавиша N">+ Напоминание</button>
+  <span id="sync-status" class="sync" hidden></span>
+  <button id="btn-auth" hidden>Войти через Google</button>
   <button id="btn-theme" title="Сменить тему">🌙</button>
 </header>
 
@@ -262,7 +270,7 @@
       </div>
       <input id="file-import" type="file" accept="application/json" hidden>
       <div class="hint">
-        Напоминания сохраняются в этом браузере. Используйте «Экспорт JSON», чтобы перенести их на другое устройство.<br>
+        <span id="mode-hint">Напоминания сохраняются в этом браузере. Используйте «Экспорт JSON», чтобы перенести их на другое устройство.</span><br>
         Щёлкните по дню — новое напоминание. Выделите несколько дней — многодневное. Напоминания можно перетаскивать.<br>
         Клавиши: <b>N</b> — новое, <b>T</b> — сегодня, <b>←/→</b> — листать.
       </div>
@@ -276,6 +284,7 @@
 <dialog id="dlg-reminder">
   <form method="dialog" id="form-reminder">
     <h3 id="rem-heading">Новое напоминание</h3>
+    <div id="rem-author" class="author" hidden></div>
     <label>Текст
       <input type="text" name="title" required maxlength="200" placeholder="Что нужно сделать?" autocomplete="off">
     </label>
@@ -298,15 +307,15 @@
     <label>Заметки
       <textarea name="notes" maxlength="2000"></textarea>
     </label>
-    <div>
+    <div class="owner-only">
       <div style="font-size:.85rem;color:var(--muted);margin-bottom:6px">Цвет</div>
       <div class="colors" id="color-picker"></div>
     </div>
     <label class="check"><input type="checkbox" name="done"> Выполнено</label>
     <div class="actions">
-      <button type="button" class="danger left" id="rem-delete">Удалить</button>
+      <button type="button" class="danger left owner-only" id="rem-delete">Удалить</button>
       <button type="button" id="rem-cancel">Отмена</button>
-      <button type="submit" class="primary">Сохранить</button>
+      <button type="submit" class="primary owner-only">Сохранить</button>
     </div>
   </form>
 </dialog>
@@ -329,7 +338,9 @@
 
 <div id="toast" class="toast"></div>
 
-<script>
+<script type="module">
+import { FIREBASE_CONFIG } from './firebase-config.js';
+
 /* ======================= Исходные данные ======================= */
 const eventsData = [
   { id: '1', title: 'Табели', block: 'HR', type: 'monthly', days: [15, 30], adjustWeekend: true },
@@ -350,7 +361,7 @@ const colorMap = {
   'Отдел охраны труда': '#D0021B',
   'Отдел поддержки': '#9013FE'
 };
-const MY_BLOCK = 'Мои напоминания';
+const MY_BLOCK = 'Напоминания';
 const REMINDER_COLORS = ['#e8590c', '#2f9e44', '#1971c2', '#c2255c', '#7048e8', '#495057'];
 const TYPE_LABELS = {
   range: 'Период', monthly: 'Ежемесячно', monthly_weekdays: 'Ежемесячно + по дням недели',
@@ -373,8 +384,105 @@ let reminders = load(LS.reminders, []);
 const prefs = Object.assign({ theme: null, hidden: [], view: 'dayGridMonth' }, load(LS.prefs, {}));
 const notified = new Set(load(LS.notified, []));
 
-function saveReminders() { save(LS.reminders, reminders); }
+function saveReminders() { if (!CLOUD) save(LS.reminders, reminders); }
 function savePrefs() { save(LS.prefs, prefs); }
+const newId = () => crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(36).slice(2);
+
+/* ======================= Синхронизация ======================= */
+// CLOUD = true, если в firebase-config.js указана конфигурация.
+// Тогда напоминания общие: видны всем, добавлять могут вошедшие через Google,
+// изменять и удалять — только автор.
+const CLOUD = !!FIREBASE_CONFIG;
+let cloud = null;      // API из cloud.js после подключения
+let user = null;       // текущий пользователь Firebase
+let localPending = []; // локальные напоминания, которые можно перенести в облако
+if (CLOUD) { localPending = reminders; reminders = []; }
+
+const isMine = r => !CLOUD || (!!user && r.ownerUid === user.uid);
+const canEdit = r => isMine(r);
+const canCreate = () => !CLOUD || (!!cloud && !!user);
+
+function cloudError(err) {
+  console.error(err);
+  toast('Не удалось сохранить: ' + (err && err.code === 'permission-denied' ? 'нет прав' : 'ошибка соединения'));
+}
+function persistCreate(r) {
+  if (CLOUD) return cloud.create(r, user).catch(cloudError);
+  reminders.push(r); saveReminders(); refreshAll();
+}
+function persistUpdate(r) {
+  if (CLOUD) return cloud.update(r).catch(cloudError);
+  const i = reminders.findIndex(x => x.id === r.id);
+  if (i >= 0) reminders[i] = r;
+  saveReminders(); refreshAll();
+}
+function persistDelete(id) {
+  if (CLOUD) return cloud.remove(id).catch(cloudError);
+  reminders = reminders.filter(r => r.id !== id);
+  saveReminders(); refreshAll();
+}
+
+const STATUS = {
+  connecting: '⏳ Подключение…', synced: '☁️ Синхронизировано', saving: '⏳ Сохранение…',
+  offline: '📴 Офлайн', error: '⚠️ Нет синхронизации'
+};
+function setStatus(s, err) {
+  const el = document.getElementById('sync-status');
+  el.hidden = false;
+  el.textContent = STATUS[s] || s;
+  el.className = 'sync' + (s === 'error' ? ' error' : '');
+  if (err) console.error(err);
+}
+
+function renderAuth() {
+  const b = document.getElementById('btn-auth');
+  b.hidden = !cloud;
+  b.textContent = user ? `Выйти (${user.displayName || 'аккаунт'})` : 'Войти через Google';
+}
+function signIn() {
+  if (!cloud) return;
+  cloud.signIn().catch(e => {
+    if (e.code !== 'auth/popup-closed-by-user' && e.code !== 'auth/cancelled-popup-request') toast('Не удалось войти: ' + (e.code || e.message));
+  });
+}
+document.getElementById('btn-auth').onclick = () => user ? cloud.signOut() : signIn();
+
+let migrationAsked = false;
+function offerMigration() {
+  if (migrationAsked || !localPending.length || !user) return;
+  migrationAsked = true;
+  if (!confirm(`В этом браузере сохранено локальных напоминаний: ${localPending.length}.\nЗагрузить их в общий календарь? Они станут видны всем.`)) return;
+  cloud.createMany(localPending, user).then(() => {
+    localStorage.removeItem(LS.reminders);
+    localPending = [];
+    toast('Локальные напоминания загружены в облако');
+  }).catch(cloudError);
+}
+
+async function initCloud() {
+  if (!CLOUD) return;
+  setStatus('connecting');
+  try {
+    const { connectCloud } = await import('./cloud.js');
+    cloud = connectCloud(FIREBASE_CONFIG, {
+      onReminders: list => { reminders = list; refreshAll(); },
+      onUser: u => { user = u; renderAuth(); refreshAll(); offerMigration(); },
+      onStatus: setStatus
+    });
+    renderAuth();
+    document.getElementById('mode-hint').textContent =
+      'Напоминания общие и видны всем. Чтобы добавлять свои, войдите через Google; изменять и удалять можно только свои.';
+  } catch (e) {
+    setStatus('error', e);
+    toast('Не удалось подключиться к серверу синхронизации');
+  }
+}
+
+function newReminder(defaults) {
+  if (canCreate()) return openReminder(null, defaults);
+  if (!cloud) return toast('Подключение к серверу…');
+  toast('Войдите через Google, чтобы добавлять напоминания', signIn, 'Войти');
+}
 
 /* ======================= Даты ======================= */
 function fmt(date) {
@@ -469,7 +577,7 @@ function reminderToEvent(r) {
   const color = r.color || REMINDER_COLORS[0];
   const ev = {
     id: `rem-${r.id}`, title: (r.time ? '' : '🔔 ') + r.title,
-    backgroundColor: color, borderColor: color, editable: true,
+    backgroundColor: color, borderColor: color, editable: canEdit(r),
     classNames: ['reminder', r.done ? 'is-done' : ''],
     extendedProps: { kind: 'reminder', block: MY_BLOCK, reminderId: r.id }
   };
@@ -555,7 +663,8 @@ function renderUpcoming() {
     const w = document.createElement('div'); w.className = 'when';
     w.textContent = shortFmt.format(parseDate(r.date)) + (r.time ? ', ' + r.time : '') +
       (r.endDate ? ' — ' + shortFmt.format(parseDate(r.endDate)) : '') +
-      (r.date === today ? ' · сегодня' : '');
+      (r.date === today ? ' · сегодня' : '') +
+      (CLOUD && r.ownerName ? ' · ' + r.ownerName : '');
     box.append(t, w);
     li.append(sw, box);
     li.onclick = () => { calendar.gotoDate(r.date); openReminder(r); };
@@ -594,8 +703,14 @@ function openReminder(r, defaults = {}) {
   form.done.checked = !!v.done;
   const radio = form.querySelector(`input[name=color][value="${v.color}"]`) || form.querySelector('input[name=color]');
   radio.checked = true;
-  document.getElementById('rem-heading').textContent = r ? 'Редактировать напоминание' : 'Новое напоминание';
+  const readonly = !!r && !canEdit(r);
+  dlgRem.classList.toggle('readonly', readonly);
+  document.getElementById('rem-heading').textContent = readonly ? 'Напоминание' : r ? 'Редактировать напоминание' : 'Новое напоминание';
   document.getElementById('rem-delete').style.display = r ? '' : 'none';
+  document.getElementById('rem-cancel').textContent = readonly ? 'Закрыть' : 'Отмена';
+  const author = document.getElementById('rem-author');
+  author.hidden = !(CLOUD && r && r.ownerName);
+  if (!author.hidden) author.textContent = 'Автор: ' + r.ownerName + (isMine(r) ? ' (вы)' : '');
   dlgRem.showModal();
   form.title.focus();
 }
@@ -612,32 +727,32 @@ form.addEventListener('submit', e => {
     done: form.done.checked,
     color: form.querySelector('input[name=color]:checked').value
   };
+  if (dlgRem.classList.contains('readonly')) return dlgRem.close();
   if (!data.title || !data.date) return;
   if (data.notify && data.time) askNotifyPermission();
 
   if (editingId) {
     const r = reminders.find(x => x.id === editingId);
-    if ((r.date !== data.date || r.time !== data.time)) notified.delete(r.id);
-    Object.assign(r, data, { updatedAt: Date.now() });
+    if (!r || !canEdit(r)) return dlgRem.close();
+    if (r.date !== data.date || r.time !== data.time) notified.delete(r.id);
+    persistUpdate({ ...r, ...data, updatedAt: Date.now() });
     toast('Напоминание обновлено');
   } else {
-    reminders.push({ id: crypto.randomUUID ? crypto.randomUUID() : String(Date.now()), ...data, createdAt: Date.now() });
+    if (!canCreate()) return dlgRem.close();
+    persistCreate({ id: newId(), ...data, createdAt: Date.now() });
     toast('Напоминание сохранено');
   }
-  saveReminders();
   dlgRem.close();
-  refreshAll();
 });
 
 document.getElementById('rem-cancel').onclick = () => dlgRem.close();
 document.getElementById('rem-delete').onclick = () => {
   if (!editingId || !confirm('Удалить это напоминание?')) return;
   const removed = reminders.find(r => r.id === editingId);
-  reminders = reminders.filter(r => r.id !== editingId);
-  saveReminders();
+  if (!removed || !canEdit(removed)) return dlgRem.close();
+  persistDelete(editingId);
   dlgRem.close();
-  refreshAll();
-  toast('Напоминание удалено', () => { reminders.push(removed); saveReminders(); refreshAll(); });
+  toast('Напоминание удалено', () => persistCreate(removed), 'Отменить');
 };
 
 /* ======================= Диалог мероприятия ======================= */
@@ -658,7 +773,7 @@ function openOrgEvent(event) {
   dlgEv.showModal();
 }
 document.getElementById('ev-close').onclick = () => dlgEv.close();
-document.getElementById('ev-add').onclick = () => { dlgEv.close(); openReminder(null, { date: evDate }); };
+document.getElementById('ev-add').onclick = () => { dlgEv.close(); newReminder({ date: evDate }); };
 
 /* ======================= Календарь ======================= */
 let calendar;
@@ -683,7 +798,7 @@ document.addEventListener('DOMContentLoaded', () => {
     eventSources: [orgSource, reminderSource],
     eventOrder: (a, b) => (a.extendedProps.kind === 'reminder' ? -1 : 1) - (b.extendedProps.kind === 'reminder' ? -1 : 1) || a.title.localeCompare(b.title),
 
-    dateClick: info => openReminder(null, {
+    dateClick: info => newReminder({
       date: fmt(info.date),
       time: info.allDay ? '' : hhmm(info.date)
     }),
@@ -692,12 +807,13 @@ document.addEventListener('DOMContentLoaded', () => {
       if (!info.allDay) return;
       const last = addDays(fmt(info.end), -1);
       if (last === info.startStr) return; // одиночный клик обрабатывает dateClick
-      openReminder(null, { date: info.startStr, endDate: last });
+      newReminder({ date: info.startStr, endDate: last });
     },
     eventClick: info => {
       info.jsEvent.preventDefault();
       if (info.event.extendedProps.kind === 'reminder') {
-        openReminder(reminders.find(r => r.id === info.event.extendedProps.reminderId));
+        const r = reminders.find(x => x.id === info.event.extendedProps.reminderId);
+        if (r) openReminder(r);
       } else {
         openOrgEvent(info.event);
       }
@@ -707,6 +823,7 @@ document.addEventListener('DOMContentLoaded', () => {
       let tip = `${info.event.title} (${p.block})`;
       if (p.kind === 'reminder') {
         const r = reminders.find(x => x.id === p.reminderId);
+        if (r && CLOUD && r.ownerName) tip += ' — ' + r.ownerName;
         if (r && r.notes) tip += '\n' + r.notes;
       }
       info.el.title = tip;
@@ -719,14 +836,17 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   });
   calendar.render();
+  window.calendar = calendar; // для отладки из консоли
   renderUpcoming();
+  initCloud();
   checkNotifications();
   setInterval(checkNotifications, 30000);
 });
 
 function syncReminderFromEvent(info) {
-  const r = reminders.find(x => x.id === info.event.extendedProps.reminderId);
-  if (!r) return info.revert();
+  const orig = reminders.find(x => x.id === info.event.extendedProps.reminderId);
+  if (!orig || !canEdit(orig)) return info.revert();
+  const r = { ...orig };
   const ev = info.event;
   r.date = fmt(ev.start);
   if (ev.allDay) {
@@ -739,8 +859,7 @@ function syncReminderFromEvent(info) {
   }
   notified.delete(r.id);
   r.updatedAt = Date.now();
-  saveReminders();
-  refreshAll();
+  persistUpdate(r);
   toast('Перенесено на ' + humanDate(r.date) + (r.time ? ', ' + r.time : ''));
 }
 
@@ -770,7 +889,7 @@ function checkNotifications() {
   const nowTime = hhmm(now);
   let changed = false;
   reminders.forEach(r => {
-    if (!r.notify || r.done || !r.time || notified.has(r.id)) return;
+    if (!r.notify || r.done || !r.time || notified.has(r.id) || !isMine(r)) return;
     if (r.date < today || (r.date === today && r.time <= nowTime)) {
       notified.add(r.id); changed = true;
       // не беспокоим о совсем старых (больше суток назад)
@@ -803,26 +922,36 @@ document.getElementById('file-import').onchange = async e => {
   const file = e.target.files[0];
   e.target.value = '';
   if (!file) return;
+  if (!canCreate()) return toast('Войдите через Google, чтобы импортировать напоминания', signIn, 'Войти');
+  let list;
   try {
     const data = JSON.parse(await file.text());
-    const list = Array.isArray(data) ? data : data.reminders;
+    list = Array.isArray(data) ? data : data.reminders;
     if (!Array.isArray(list)) throw new Error('bad format');
-    const ids = new Set(reminders.map(r => r.id));
-    let added = 0;
-    list.forEach(r => {
-      if (!r || typeof r.title !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(r.date)) return;
-      if (ids.has(r.id)) return;
-      reminders.push({
-        id: r.id || String(Date.now() + Math.random()), title: r.title, date: r.date,
-        endDate: r.endDate || '', time: r.time || '', notes: r.notes || '',
-        notify: !!r.notify, done: !!r.done, color: r.color || REMINDER_COLORS[0]
-      });
-      added++;
-    });
-    saveReminders(); refreshAll();
-    toast(`Импортировано напоминаний: ${added}`);
   } catch {
-    toast('Не удалось прочитать файл');
+    return toast('Не удалось прочитать файл');
+  }
+  const ids = new Set(reminders.map(r => r.id));
+  const valid = [];
+  list.forEach(r => {
+    if (!r || typeof r.title !== 'string' || !r.title.trim() || !/^\d{4}-\d{2}-\d{2}$/.test(r.date)) return;
+    if (r.id && ids.has(r.id)) return;
+    valid.push({
+      id: typeof r.id === 'string' && /^[\w-]{1,100}$/.test(r.id) ? r.id : newId(),
+      title: r.title.slice(0, 200), date: r.date,
+      endDate: /^\d{4}-\d{2}-\d{2}$/.test(r.endDate) && r.endDate > r.date ? r.endDate : '',
+      time: /^\d{2}:\d{2}$/.test(r.time) ? r.time : '',
+      notes: typeof r.notes === 'string' ? r.notes.slice(0, 2000) : '',
+      notify: !!r.notify, done: !!r.done,
+      color: REMINDER_COLORS.includes(r.color) ? r.color : REMINDER_COLORS[0]
+    });
+  });
+  if (CLOUD) {
+    cloud.createMany(valid, user).then(() => toast(`Импортировано напоминаний: ${valid.length}`)).catch(cloudError);
+  } else {
+    reminders.push(...valid);
+    saveReminders(); refreshAll();
+    toast(`Импортировано напоминаний: ${valid.length}`);
   }
 };
 
@@ -847,40 +976,40 @@ document.getElementById('btn-ics').onclick = () => {
 };
 
 document.getElementById('btn-print').onclick = () => window.print();
-document.getElementById('btn-new').onclick = () => openReminder(null, { date: fmt(calendar.getDate()) });
+document.getElementById('btn-new').onclick = () => newReminder({ date: fmt(calendar.getDate()) });
 
 /* ======================= Тост ======================= */
 let toastTimer;
-function toast(msg, undo) {
+function toast(msg, action, actionLabel = 'Отменить') {
   const el = document.getElementById('toast');
   el.textContent = msg;
-  el.style.pointerEvents = undo ? 'auto' : 'none';
-  if (undo) {
+  el.style.pointerEvents = action ? 'auto' : 'none';
+  if (action) {
     const b = document.createElement('button');
-    b.textContent = 'Отменить';
+    b.textContent = actionLabel;
     b.style.marginLeft = '12px';
-    b.onclick = () => { undo(); el.classList.remove('show'); };
+    b.onclick = () => { el.classList.remove('show'); action(); };
     el.append(b);
   }
   el.classList.add('show');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.classList.remove('show'), undo ? 6000 : 2500);
+  toastTimer = setTimeout(() => el.classList.remove('show'), action ? 6000 : 2500);
 }
 
 /* ======================= Клавиатура ======================= */
 document.addEventListener('keydown', e => {
   if (e.target.closest('input, textarea, dialog') || e.ctrlKey || e.metaKey || e.altKey) return;
   const k = e.key.toLowerCase();
-  if (k === 'n' || k === 'т') { e.preventDefault(); openReminder(null, { date: fmt(new Date()) }); }
+  if (k === 'n' || k === 'т') { e.preventDefault(); newReminder({ date: fmt(new Date()) }); }
   else if (k === 't' || k === 'е') calendar.today();
   else if (e.key === 'ArrowLeft') calendar.prev();
   else if (e.key === 'ArrowRight') calendar.next();
   else if (k === '/') { e.preventDefault(); document.getElementById('search').focus(); }
 });
 
-// Синхронизация между вкладками
+// Синхронизация между вкладками (в облачном режиме это делает Firestore)
 window.addEventListener('storage', e => {
-  if (e.key === LS.reminders) { reminders = load(LS.reminders, []); refreshAll(); }
+  if (!CLOUD && e.key === LS.reminders) { reminders = load(LS.reminders, []); refreshAll(); }
 });
 </script>
 </body>
