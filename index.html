@@ -454,23 +454,18 @@
     @keyframes stTimer { from { transform: scaleX(1); } to { transform: scaleX(0); } }
 
     /* кнопка входа «принимает» улетевшее окно */
-    #btn-auth { position: relative; }
-    #btn-auth.beckon { animation: beckon 1.1s var(--ease); color: var(--accent); border-color: var(--accent); }
-    #btn-auth.beckon::after {
+    /* цвет плавно приходит и плавно уходит — без резких переключений */
+    #btn-auth { position: relative; transition: color .5s var(--ease), border-color .5s var(--ease); }
+    #btn-auth.beckon { color: var(--accent); border-color: var(--accent); }
+    #btn-auth::after {
       content: ''; position: absolute; inset: -6px -10px; border-radius: 999px;
-      border: 2px solid var(--accent); pointer-events: none;
-      animation: beckonRing 1.1s var(--ease) 2 both;
+      border: 2px solid var(--accent); pointer-events: none; opacity: 0;
     }
-    @keyframes beckon {
-      0% { transform: scale(1); }
-      25% { transform: scale(1.16); }
-      45% { transform: scale(.96); }
-      65% { transform: scale(1.06); }
-      100% { transform: scale(1); }
-    }
+    #btn-auth.ring::after { animation: beckonRing 1.2s var(--ease); }
     @keyframes beckonRing {
-      from { opacity: .9; transform: scale(.85); }
-      to   { opacity: 0; transform: scale(1.35); }
+      0%   { opacity: 0; transform: scale(.8); }
+      25%  { opacity: .85; }
+      100% { opacity: 0; transform: scale(1.3); }
     }
     dialog:not(.readonly) .readonly-only { display: none; }
     dialog.readonly .f, dialog.readonly input[name=title] { cursor: pointer; }
@@ -861,11 +856,17 @@ function flyTipToButton() {
   const done = () => {
     tip.hidden = tipBack.hidden = true;
     tipFlying = false;
-    if (!btn.hidden && btn.offsetParent) {
-      btn.classList.remove('beckon'); void btn.offsetWidth; btn.classList.add('beckon');
-      btn.addEventListener('animationend', e => { if (e.target === btn) btn.classList.remove('beckon'); }, { once: true });
-    }
   };
+  // кнопка «принимает» окно: цвет плавно загорается, пока окно подлетает, кольцо расходится один раз,
+  // затем цвет так же плавно гаснет
+  clearTimeout(btn._beckonT); clearTimeout(btn._beckonOff);
+  if (!btn.hidden && btn.offsetParent) {
+    btn._beckonT = setTimeout(() => {
+      btn.classList.remove('ring'); void btn.offsetWidth;
+      btn.classList.add('beckon', 'ring');
+      btn._beckonOff = setTimeout(() => btn.classList.remove('beckon', 'ring'), 1500);
+    }, reducedMotion.matches ? 0 : 560);
+  }
   tipBack.classList.add('out');
   // на телефоне страница могла быть прокручена — сначала возвращаемся к кнопке
   const from = tip.getBoundingClientRect(), r = btn.getBoundingClientRect();
@@ -886,8 +887,8 @@ function flyTipToButton() {
     { offset: 0,   transform: 'none', opacity: 1, borderRadius: '18px' },
     { offset: .14, transform: 'scale(1.03)', opacity: 1, borderRadius: '18px' },
     { offset: .55, transform: `translate(${dx * .55}px, ${dy * .38}px) scale(${Math.max(sx, .45)}, ${Math.max(sy, .3)})`, opacity: .95, borderRadius: '40px' },
-    { offset: .85, transform: `translate(${dx}px, ${dy}px) scale(${sx}, ${sy})`, opacity: .7, borderRadius: '999px' },
-    { offset: 1,   transform: `translate(${dx}px, ${dy}px) scale(${sx * .6}, ${sy * .6})`, opacity: 0, borderRadius: '999px' }
+    { offset: .82, transform: `translate(${dx}px, ${dy}px) scale(${sx * 1.1}, ${sy * 1.4})`, opacity: .3, borderRadius: '999px' },
+    { offset: 1,   transform: `translate(${dx}px, ${dy}px) scale(${sx * .9}, ${sy})`, opacity: 0, borderRadius: '999px' }
   ], { duration: 820, easing: 'cubic-bezier(.55, 0, .25, 1)', fill: 'forwards' }).onfinish = done;
   // содержимое гаснет раньше, чем окно долетит
   tip.querySelector('.st-body').animate([{ opacity: 1 }, { opacity: 0 }], { duration: 300, delay: 120, fill: 'forwards' })
@@ -1439,9 +1440,10 @@ function fitWeekHours(events) {
   if (fitScreen()) requestAnimationFrame(() => calendar.updateSize());
 }
 
+const VIEWS = ['multiMonthYear', 'dayGridMonth', 'timeGridWeek', 'listMonth'];
 document.addEventListener('DOMContentLoaded', () => {
   calendar = new FullCalendar.Calendar($('calendar'), {
-    initialView: prefs.view,
+    initialView: VIEWS.includes(prefs.view) ? prefs.view : 'dayGridMonth',
     locale: 'ru',
     firstDay: 1,
     height: fitScreen() ? '100%' : 'auto',
@@ -1453,6 +1455,13 @@ document.addEventListener('DOMContentLoaded', () => {
     fixedWeekCount: true,
     selectable: true,
     navLinks: true,
+    // Число дня — не переход в отдельный «дневной» вид (на телефоне он превращался в полосу
+    // из 4 недель), а то же, что нажатие на день. В «Годе» — открыть этот месяц.
+    navLinkDayClick: date => {
+      if (calendar.view.type === 'multiMonthYear') return calendar.changeView('dayGridMonth', date);
+      newReminder({ date: fmt(date) });
+    },
+    navLinkWeekClick: date => calendar.changeView('timeGridWeek', date),
     eventDisplay: 'block',
     displayEventEnd: false,
     eventTimeFormat: { hour: '2-digit', minute: '2-digit' },
@@ -1512,7 +1521,7 @@ document.addEventListener('DOMContentLoaded', () => {
     eventDrop: syncReminderFromEvent,
     eventResize: syncReminderFromEvent,
     datesSet: info => {
-      if (prefs.view !== info.view.type) { prefs.view = info.view.type; savePrefs(); }
+      if (VIEWS.includes(info.view.type) && prefs.view !== info.view.type) { prefs.view = info.view.type; savePrefs(); }
       animateNext = true; mountIndex = 0;
       updateTitle(info.view);
       animateChange(info.view);
