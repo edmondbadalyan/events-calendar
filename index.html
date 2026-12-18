@@ -361,6 +361,11 @@
     .actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 4px; }
     .actions .left { margin-right: auto; }
     .author { font-size: .82rem; color: var(--muted); margin-top: -10px; }
+    .field-msg { font-size: .82rem; color: var(--muted); margin-top: -8px; animation: rise .25s var(--ease); }
+    .field-msg.error { color: #b3392a; }
+    [data-theme="dark"] .field-msg.error { color: #e0714f; }
+    dialog input.invalid { border-color: #b3392a; }
+    dialog input:disabled { opacity: .45; cursor: not-allowed; }
     dialog.readonly input, dialog.readonly textarea { pointer-events: none; }
     dialog.readonly .owner-only { display: none !important; }
 
@@ -492,6 +497,7 @@
       <label class="f">До <input type="date" name="endDate"></label>
       <label class="f">Время <input type="time" name="time"></label>
     </div>
+    <div class="field-msg" id="rem-msg" hidden></div>
     <label class="f">Заметки <textarea name="notes" maxlength="2000"></textarea></label>
     <div class="row owner-only" style="align-items:center">
       <div class="colors" id="color-picker"></div>
@@ -924,18 +930,61 @@ function openReminder(r, defaults = {}) {
   const author = $('rem-author');
   author.hidden = !(CLOUD && r && r.ownerName);
   if (!author.hidden) author.textContent = 'Автор: ' + r.ownerName + (isMine(r) ? ' (вы)' : '');
+  syncDateFields();
   dlgRem.showModal();
   if (!readonly) form.title.focus();
 }
 
+// Проверка дат прямо при вводе: «До» не может быть раньше начала, а у периода нет времени.
+// Ничего не отбрасываем молча — показываем, что не так.
+function syncDateFields() {
+  const d = form.date.value, e = form.endDate.value;
+  const msg = $('rem-msg');
+  form.endDate.min = d || '';
+  form.endDate.classList.remove('invalid');
+  const multi = !!(d && e && e > d);
+  form.time.disabled = multi;
+  // дата введена не полностью (например «дд.мм.2027») — браузер отдаёт пустое значение
+  const partial = [form.date, form.endDate].find(i => i.validity.badInput);
+  if (partial) {
+    partial.classList.add('invalid');
+    msg.className = 'field-msg error';
+    msg.textContent = `Дата «${partial === form.date ? 'Дата' : 'До'}» заполнена не полностью.`;
+    msg.hidden = false;
+    return false;
+  }
+  form.date.classList.remove('invalid');
+  if (d && e && e < d) {
+    form.endDate.classList.add('invalid');
+    msg.className = 'field-msg error';
+    msg.textContent = `Дата «До» раньше даты начала. Выберите ${humanDate(d)} или позже.`;
+    msg.hidden = false;
+    return false;
+  }
+  if (multi) {
+    msg.className = 'field-msg';
+    msg.textContent = `Период: ${humanDate(d)} — ${humanDate(e)}. Для периода время не указывается.`;
+    msg.hidden = false;
+  } else {
+    msg.hidden = true;
+  }
+  return true;
+}
+['input', 'change', 'blur'].forEach(t => {
+  form.date.addEventListener(t, syncDateFields);
+  form.endDate.addEventListener(t, syncDateFields);
+});
+
 form.addEventListener('submit', e => {
   e.preventDefault();
   if (dlgRem.classList.contains('readonly')) return closeDialog(dlgRem);
+  if (!syncDateFields()) { (form.querySelector('input.invalid') || form.endDate).focus(); return; }
+  const endDate = form.endDate.value > form.date.value ? form.endDate.value : '';
   const data = {
     title: form.title.value.trim(),
     date: form.date.value,
-    endDate: form.endDate.value && form.endDate.value > form.date.value ? form.endDate.value : '',
-    time: form.time.value,
+    endDate,
+    time: endDate ? '' : form.time.value,
     notes: form.notes.value.trim(),
     notify: form.notify.checked,
     done: form.done.checked,
