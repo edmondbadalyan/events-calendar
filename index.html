@@ -583,7 +583,13 @@ function reminderToEvent(r) {
   };
   if (r.time && !r.endDate) {
     ev.start = `${r.date}T${r.time}`;
+    // Длительность 1 час, но не позже 23:59 того же дня — иначе поздние напоминания
+    // (например 23:06) «перетекают» на следующий день.
+    const [h, m] = r.time.split(':').map(Number);
+    const endMin = Math.min(h * 60 + m + 60, 23 * 60 + 59);
+    ev.end = `${r.date}T${String(Math.floor(endMin / 60)).padStart(2, '0')}:${String(endMin % 60).padStart(2, '0')}`;
     ev.allDay = false;
+    ev.durationEditable = false; // храним только время начала, растягивать нечего
   } else {
     ev.start = r.date;
     ev.allDay = true;
